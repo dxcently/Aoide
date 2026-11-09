@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### The tty1 login starts Hyprland through start-hyprland
+
+- The bash dendrite's login profile runs `exec start-hyprland` on tty1 instead of `exec Hyprland`. The session wrapper that ly and greetd run sources `~/.profile` before the session's own command, so a tty1 login ran that bare `Hyprland`: Hyprland 0.56 showed a red notice at each start that it was started without `start-hyprland`, and it ran without that launcher's watchdog.
+- Under `start-hyprland`, a Hyprland that crashes after it has started comes back in safe mode, locked again if the screen was locked, with a dialog that offers to load the config. Before, a crash ended the session. A Hyprland that fails while starting still ends the session.
+- The profile still runs ahead of the display manager's own session, so which session a login starts does not change.
+
 ### A check keeps the rices and the shell off the compositor
 
 - A new flake check, `compositor-reads` (`lib/checks.nix`, Check 16), scans every rice's QML and JS outside its `design/`, and the shell's `pkgs/strillix-shell/qml/`. It fails a line that names Quickshell's `Hyprland` singleton (a property, an event, an alias, a qualified name), `HyprlandToplevel` or `ToplevelManager` (the windows Quickshell lists without the singleton), or `hyprctl`; full-line comments, imports, `HyprlandFocusGrab` and `GlobalShortcut` pass.

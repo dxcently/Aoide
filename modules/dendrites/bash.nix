@@ -7,8 +7,11 @@
 #
 # What this dendrite does (ported from dxflake modules/dendrites/bash.nix):
 #   - Enables programs.bash + completion for the aoide user (home-manager).
-#   - profileExtra: auto-exec Hyprland on tty1 login (the bare-login → desktop
-#     hand-off). Only fires when Hyprland is on PATH, so a headless box is safe.
+#   - profileExtra: auto-exec start-hyprland on tty1 login (the bare-login →
+#     desktop hand-off), so Hyprland runs under its crash watchdog. Only fires
+#     when start-hyprland is on PATH, so a headless box is safe. The session
+#     wrapper that ly and greetd run sources this profile first, so on tty1 it
+#     runs ahead of their session.
 #   - initExtra: a fastfetch greeting on every interactive shell.
 #   - bashrcExtra: mcfly history init + the yazi `y` cd-wrapper (chdir to the
 #     dir yazi last browsed on exit).
@@ -40,8 +43,8 @@ in
 
           # tty1 login → launch the desktop (guarded so a headless login is safe).
           profileExtra = ''
-            if [ "$(tty)" = "/dev/tty1" ] && command -v Hyprland >/dev/null; then
-              exec Hyprland &> /dev/null
+            if [ "$(tty)" = "/dev/tty1" ] && command -v start-hyprland >/dev/null; then
+              exec start-hyprland &> /dev/null
             fi
           '';
 
