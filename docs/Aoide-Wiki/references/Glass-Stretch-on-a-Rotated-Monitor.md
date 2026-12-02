@@ -278,9 +278,11 @@ the allocation too (`GlassLayerSurface.cpp:178`, consumed by the `alloc` at
 `:192`, with the clear-box intersection at `:201` following the same locals).
 Both faces move together, which is why it is a complete fix and not the cliff.
 
-Aoide pins `ee6419b`, the squash-merge on `main`, which also carries upstream's
-hyprland-0.56.2 compatibility bump — the version nixpkgs builds the plugin
-against. `pkgs/hyprglass/default.nix` therefore applies no patches.
+Aoide pins the `v1.2.0` tag, upstream's release for Hyprland 0.57.2, the
+version nixpkgs builds the plugin against. Its source carries both halves:
+`sampleAndRedirect` allocates the temp FBO from `source->m_size`, and
+`compositeAndRestore` divides by the temp FBO's own `m_size`.
+`pkgs/hyprglass/default.nix` therefore applies no patches.
 
 ## Related
 
