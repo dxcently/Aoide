@@ -85,11 +85,10 @@ pub const STRILLIX_SLOTS: &[&str] = &[
 ];
 
 /// Render one `rice.nix` for `rice compose`: a rice body (CONTRACTS.md §5,
-/// rice shape v2) — the `system` half selects the ten `strillix` providers and
-/// sets the theme copied from `notes` (palette, polarity, window, geometry),
-/// the `home` half selects the `strillix` renderer and names this rice's
-/// `hyprland.conf`. `from` is named in each block's comment, so a reader
-/// tells an inherited value from a null fill template.
+/// rice shape v3) — the `system` half selects the ten `strillix` providers and
+/// sets the theme copied from `notes` (palette, polarity, window, geometry).
+/// `from` is named in each block's comment, so a reader tells an inherited
+/// value from a null fill template.
 pub fn render_rice_nix(name: &str, from: &str, notes: &Value) -> String {
     let palette_lines = notes
         .get("palette")
@@ -150,7 +149,7 @@ pub fn render_rice_nix(name: &str, from: &str, notes: &Value) -> String {
     ));
     s.push_str("#\n");
     s.push_str("# A body (CONTRACTS.md §5): habit reads it only when this rice is performed\n");
-    s.push_str("# or built in. The `system` half selects the paint; the `home` half the renderer.\n");
+    s.push_str("# or built in. The `system` half selects the paint.\n");
     s.push_str("# HOST-AGNOSTIC DISCIPLINE (CONTRACTS.md §5): the rice sets ONLY strillix.theme\n");
     s.push_str("# and strillix.layout; its literal values are no reads of rice/ or of config.\n");
     s.push_str("{\n");
@@ -179,21 +178,8 @@ pub fn render_rice_nix(name: &str, from: &str, notes: &Value) -> String {
 
     s.push_str("    };\n");
     s.push_str("  };\n");
-    s.push_str("  home = {\n");
-    s.push_str("    members = [ \"strillix\" ];\n");
-    s.push_str("    module = { rice.hyprland.conf = ./hyprland.conf; };\n");
-    s.push_str("  };\n");
     s.push_str("}\n");
     s
-}
-
-/// The `hyprland.conf` a scaffolded rice starts from when `--from` ships none:
-/// a header and no keys (`rice.hyprland.conf`, CONTRACTS.md §5). The binds stay
-/// in `behaviour.nix`, so an empty file is the honest start.
-pub fn render_hyprland_conf(name: &str) -> String {
-    format!(
-        "# rices/{name}/hyprland.conf — the rice's own binds, unbinds, layout and animations. No keys yet: behaviour.nix keeps the binds.\n"
-    )
 }
 
 /// Render `design/intent.md` for `rice compose`: honest-empty — no

@@ -4,8 +4,8 @@
 //! `stage/mode.json` (the authority) and dispatches:
 //!
 //! - **declarative** — RELOAD ONLY, no sync ([`shell_reload_only`]): the
-//!   compositor re-reads its rice (`hyprctl reload config-only`, so a rice
-//!   link retargeted to the declared twin is honoured), then the shell's IPC
+//!   compositor re-reads its config (`hyprctl reload config-only`, which
+//!   drops what a stage set live), then the shell's IPC
 //!   reload, which this command absorbed from the old `quickshell reload` —
 //!   hard cutover, no alias, the `node invite` precedent. Nothing is
 //!   unlocked, so there is nothing to snapshot or sync.
@@ -68,7 +68,7 @@ use serde_json::{json, Value};
 pub fn register(r: &mut Registry) {
     r.insert(cmd!(
         path: ["reload"],
-        summary: "The one mode-aware iteration command: reads the rice mode and reloads accordingly. Declarative reloads only: the compositor's rice (`hyprctl reload config-only`) and the shell, nothing synced (the old `quickshell reload`, absorbed). Staging/draft snapshot the current rice — deduped against the head entry, so an unchanged reload mints nothing — sync it (`rice stage`'s own body), then shell-reload. Snapshot-before-reload makes every dress iteration revertible via `rice back` for free (widget bodies are captured in the entry but revert via git, their own substrate).",
+        summary: "The one mode-aware iteration command: reads the rice mode and reloads accordingly. Declarative reloads only: the compositor's config (`hyprctl reload config-only`) and the shell, nothing synced (the old `quickshell reload`, absorbed). Staging/draft snapshot the current rice — deduped against the head entry, so an unchanged reload mints nothing — sync it (`rice stage`'s own body), then shell-reload. Snapshot-before-reload makes every dress iteration revertible via `rice back` for free (widget bodies are captured in the entry but revert via git, their own substrate).",
         args: [],
         flags: [],
         gated: false,
@@ -86,7 +86,7 @@ fn handle_reload(inv: &Invocation) -> Outcome {
     }
 }
 
-/// The declarative arm: the compositor re-reads its rice (`hyprctl reload
+/// The declarative arm: the compositor re-reads its config (`hyprctl reload
 /// config-only`, [`crate::live::reload_config`], guarded and inert off
 /// Hyprland and under this crate's tests), then the shell's IPC reload, best
 /// effort and always `Outcome::ok` regardless of whether either reached a
@@ -232,8 +232,7 @@ fn route_to_marked_draft(rice: &str, draft: &str) -> Result<bool, Outcome> {
         .map_err(|e| Outcome::error("reload", e).with_data(json!({ "reason": "symlink-setup-failed" })))
 }
 
-/// Draft mode's own "sync" beat: point the rice link at the rice's own runtime
-/// `hyprland.conf` ([`super::rice::rice_target_for`]), apply hyprctl geometry/border keywords, the
+/// Draft mode's own "sync" beat: apply hyprctl geometry/border keywords, the
 /// terminal colours and the lock-screen dress (all derived from the CURRENT staged theme —
 /// already the draft's own content via its routing symlink) and sync
 /// widget bodies + the widget-type registry into `run/qml` — the SAME primitives
@@ -263,10 +262,6 @@ fn sync_draft_in_place(rice: &str) -> Outcome {
         }
     };
 
-    // The rice link follows the rice's own runtime `hyprland.conf` (never the
-    // draft's theme), before the live apply that reloads the compositor.
-    let (rice_changed, rice_data) =
-        super::rice::stage_rice_conf(&super::rice::rice_target_for(rice, false));
     let hyprctl_status = crate::live::apply_live(&crate::live::geometry_keywords(&parsed));
     let (terminal_changed, terminal_data) =
         super::rice::stage_terminal_colors(crate::live::terminal_colors(&parsed).as_deref());
@@ -305,8 +300,7 @@ fn sync_draft_in_place(rice: &str) -> Outcome {
         lock_image.as_deref(),
     );
 
-    let mut changed = rice_changed;
-    changed.extend(terminal_changed);
+    let mut changed = terminal_changed;
     changed.extend(lock_changed);
     changed.extend(widget_sync.changed.clone());
     changed.extend(registry_sync.changed.clone());
@@ -315,7 +309,6 @@ fn sync_draft_in_place(rice: &str) -> Outcome {
         .changed(changed)
         .with_data(json!({
             "hyprctl": hyprctl_status,
-            "riceConf": rice_data,
             "terminal": terminal_data,
             "lockScreen": lock_data,
             "widgets": widget_sync.note,

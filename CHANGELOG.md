@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A rice carries no Hyprland file
+
+- Hyprland 0.57 reads its config as Lua, so the rice's hyprlang seam is gone: the `strillix` renderer dendrite and its `rice.hyprland` options (`conf`, `settings`, `host`, `hostConf`), the `source` line it added to `hyprland.conf`, the `~/.local/state/strillix/rice.conf` link a stage repointed at a staged rice's file, and the staging engine's empty stand-in for a rice with none. A rice's binds, layout and animations are the host's (`dendrites/compositor/hyprland`); its gaps, rounding, borders, blur and colours stay the theme's. Every shipped rice's `hyprland.conf` held comments only.
+- CONTRACTS.md §5 is v3: a rice carries no `hyprland.conf`, and neither a shipped rice's body nor the one `strx rice compose` writes has a `home` half. `checks.rice-shape` refuses a rice that still carries a `hyprland.conf`, and a rice module that writes any `wayland.windowManager.hyprland` key; its theme-key lint of `hyprland.conf` goes, and the old-name scan reads no `.conf` file. `rices/update-playbook.md` has the migration.
+- At the switch, `strx rice refresh` deletes a built-in rice's machine `hyprland.conf` where the machine has not changed it since refresh last recorded it; any other copy stays, read by nothing. The dress that `strx rice list` and `strx rice declare --host` compare against the shipped copy no longer counts the file. Nothing reads or writes `~/.local/state/strillix/rice.conf`, `$STRILLIX_ROOT/declared/rice.conf` or `$STRILLIX_ROOT/stage/empty-hyprland.conf` any more; delete them by hand.
+- `strillix.enable` keeps its owner with no catalogue line: `mkFact` takes the file the catalogue names, or `modules/dendrites/<name>/` where it names none.
+- A venue whose rices carry a `hyprland.conf` or a `home` half, as dxflake's do, deletes them in the same update that brings this in. A host that set `rice.hyprland.host` or `hostConf` moves those lines into its own compositor config. A host that selects the `strillix` dendrite (`habit.dendrites.strillix.enable`), as dxflake's chiyo, osaka and yomi do, drops that line in the same update: the name is gone, so the selection fails to evaluate, and the desktop still arrives through the rice's component providers.
+
 ### A rice's layer namespaces, shortcuts and variables are named strillix
 
 - The layer-shell surfaces are `strillix-<slot>`: `strillix-bar`, `strillix-dock`, `strillix-launcher`, `strillix-powermenu`, `strillix-wallpaper` and the rest, and a declared widget with no `namespace` gets `strillix-<slot>`. The compositor's blur and glass rules, `surfaces.json` and the healthcheck match the new names.

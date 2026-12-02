@@ -86,7 +86,7 @@ shell's own layer:
 |---|---|---|
 | `strillix.quickshell.enable` | a Quickshell shell surface exists here | its dendrite's system half, `dendrites/quickshell/system.nix` (the package and the `strillix-quickshell` service), which sets it `true` |
 | `strillix.quickshell.config` (`nullOr str`, `null`) | the directory a shell runs; `null` is the bare case — package installed, no shell service | whoever supplies one: a lane, or the host |
-| `strillix.enable` | the strillix runtime is present: the paint/rice binary is installed (`pkgs.aoide.strillix`) and the shell is wired | `dendrites/strillix/runtime.nix`, which every `strillix` component provider imports by path, and which sets it `true` (the renderer `dendrites/strillix/default.nix` does not) |
+| `strillix.enable` | the strillix runtime is present: the paint/rice binary is installed (`pkgs.aoide.strillix`) and the shell is wired | `dendrites/strillix/runtime.nix`, which every `strillix` component provider imports by path, and which sets it `true` |
 | `strillix.stylix.enable` | the theme is baked at build time, painted by nix | its dendrite, `dendrites/stylix.nix`, which sets it `true` |
 | `strillix.rices.greeter` (`nullOr (attrsOf str)`, `null`) | the declared rice's `greeter` slot record `{ owner, file }`; non-null switches the greeter lane from ly to greetd + the rice's Quickshell face | the selection hook (`lib/strillix.nix`, over `lib/rices.nix`'s `greeter`), beside `strillix.rices.builtIn`; not a host |
 | `strillix.wallpaper.provider` (`str`, `"quickshell"`) | WHICH provider paints a rice's wallpaper here — the one fact that names an alternative rather than a capability | the chosen provider of the `wallpaper` registry (`dendrites/wallpaper/*`): `strillix` writes `"quickshell"` (the shell's own layer), `skwd-wall` writes `"skwd-wall"` |
@@ -95,7 +95,8 @@ shell's own layer:
 The dendrite that owns a fact sets it `true`. The guard is `mkFact` in
 `modules/nucleus/options.nix`: it reads the winning definitions and refuses any
 whose file is neither the owner (the catalogue's file, or any file under the
-catalogue's directory) nor the nucleus default, and refuses a tie
+catalogue's directory, or under `modules/dendrites/<name>/` when the catalogue
+names none) nor the nucleus default, and refuses a tie
 between the owner and a host write. So a host write that takes effect fails
 eval, whether or not a dendrite is selected (a plain or `mkForce` write, or any
 write while the owner is unselected). A host `mkDefault` that the owner outranks
@@ -2565,54 +2566,6 @@ Reader: hyprlock's config (above), which sources it BEFORE
 file dresses the lock of a host that has never staged anything, and a stage
 overrides it the moment one runs. A missing file is a logged config error and
 the lane's defaults stand.
-
-### `~/.local/state/strillix/rice.conf` — **v0** (the rice state link)
-
-The one file Hyprland sources for the rice: `source = ~/.local/state/strillix/rice.conf`,
-the last line of `hyprland.conf` (the renderer's `mkAfter`, after the look and
-the behaviour). It is a SYMLINK, and only its target changes:
-
-- Built by the renderer's activation (`modules/dendrites/strillix/default.nix`,
-  `strillixRice`): it points at the declared twin, below. Linked again on every
-  activation only when it is absent or already names the twin, so a staged
-  link survives a rebuild (house rule 10).
-- Retargeted by `rice stage` and `rice mode stage`, and by `strx reload` in
-  staging or draft, to the rice's own runtime `hyprland.conf`, or to
-  `/stage/empty-hyprland.conf` when that rice ships none. `rice mode
-  declarative` retargets to the declared twin instead, and `strx reload` in
-  declarative mode retargets nothing. Never removed first: the retarget is a
-  temp symlink renamed over the link, so Hyprland reads the old target or the
-  new, never no file.
-- `$HOME`, not `$XDG_STATE_HOME`: the Nix side hardcodes the path.
-
-Reader: Hyprland, at config load and on `hyprctl reload config-only`. The
-reload arms (`strx reload` in either mode) ask for that reload explicitly,
-because a retargeted link's new target is not guaranteed to be followed by
-Hyprland's own file watcher.
-
-### `/declared/rice.conf` — **v0** (the declared twin of the rice)
-
-The DECLARED rice's rice as the renderer builds it, in that order: the rice's
-`hyprland.conf` first (binds, unbinds, layout, animations only), then the
-rendered `rice.hyprland.settings` LAST, so a Nix-built setting wins where both
-name a key. A host's `rice.hyprland.host` overrides are sourced after this file
-by their own line in `hyprland.conf`.
-
-Writer: the renderer's activation (`strillixRice`), the same run that links the
-state link to it. Read-only for everyone else; a stage never writes it. Absent
-on a host that never activated the renderer, in which case the re-pin falls back
-to the empty file below.
-
-Staging carries the rice's `hyprland.conf` but never `rice.hyprland.settings`,
-so `rice stage <declared>` differs from the build whenever a rice sets
-settings: the build's rice is the declared twin, the stage's is the file alone.
-A rice that wants its Nix settings in a stage must put them in `hyprland.conf`.
-
-### `/stage/empty-hyprland.conf` — **v0** (the empty rice)
-
-Zero bytes, owned by the staging engine. A stage links the state link to it when
-the rice has no `hyprland.conf`, so a rice with no binds never keeps the previous
-rice's binds standing. Created on first use if absent; never written otherwise.
 
 ### `state/stage/sessions.json` / `hooks.json` — **v0**
 
@@ -7477,7 +7430,7 @@ about "broker-owned" is permanent, only "not yet a cross-crate contract".
 
 ---
 
-## 5. Rice shape — **v2**
+## 5. Rice shape — **v3**
 
 A **rice** (rice) is a committed, **host-agnostic** score. The design thesis:
 a rice is host-agnostic; ANY host in the fleet performs it by naming it, and
@@ -7552,9 +7505,8 @@ it was given:
 | a rice folder named like an aggregation (name collision) | `… share a name with an aggregation` |
 
 A host that names no rice performs none: `strillix.rice` is null, no body is
-imported, no paint lane is selected by a rice, and the rice renderer comes
-only with a rice (or with a strillix provider, which brings the runtime). The
-platform asserts that a built-in rice is painted by the strillix runtime
+imported, and no paint lane is selected by a rice. The platform asserts that
+a built-in rice is painted by the strillix runtime
 (`modules/nucleus/assertions.nix`), so a host that overrides the providers
 away is refused by name.
 
@@ -7588,10 +7540,6 @@ as data and imports only what it selects. Its shape:
       };
     };
   };
-  home = {
-    members = [ "strillix" ];         # the rice renderer, for each user the host has
-    module = { rice.hyprland.conf = ./hyprland.conf; };
-  };
 }
 ```
 
@@ -7613,19 +7561,15 @@ as data and imports only what it selects. Its shape:
   one: `base16` (a host scheme must name all sixteen slots; one slot is
   `override.base16`'s job), `fonts.monospace` (a face) and `override` (the
   host's own tier). `strillix.layout` is a single option, so a host value
-  anywhere in it replaces the rice's whole layout. The one exception is
-  `rice.hyprland.*`, the rice's own options, which may sit in the same `config`.
-  A module with nothing but `rice.hyprland.*` may stay a bare attrset, which is
-  how every `home.module` is written. Any `wayland.windowManager.hyprland.*` key
-  is refused in a rice outright, whatever its priority: the rice's hyprland keys
-  are `rice.hyprland.*` (§7).
-- **Who wins**, strongest first (§7 has the mechanism):
-  1. the host's `rice.hyprland.host` / `hostConf` (sourced last);
-  2. the host's plain values;
-  3. a user's opt-out (`habit.users.<u>.aggregation.<rice>.enable = false`);
-  4. the rice: `rice.hyprland.*`, and its `mkDefault` values;
-  5. group and dendrite values. The lint reads only the rice, so a plain group
-     or dendrite write outranks it, and rank 4 holds over 5 only where that
+  anywhere in it replaces the rice's whole layout. Any
+  `wayland.windowManager.hyprland.*` key is refused in a rice outright, whatever
+  its priority: a rice sets no Hyprland keys.
+- **Who wins**, strongest first:
+  1. the host's plain values;
+  2. a user's opt-out (`habit.users.<u>.aggregation.<rice>.enable = false`);
+  3. the rice's `mkDefault` values;
+  4. group and dendrite values. The lint reads only the rice, so a plain group
+     or dendrite write outranks it, and rank 3 holds over 4 only where that
      value is `mkDefault` too. No `modules/` file plain-writes `strillix.theme` or
      `strillix.layout` today.
 - The **ten component slots** are `bar`, `launcher`, `powermenu`,
@@ -7640,11 +7584,6 @@ as data and imports only what it selects. Its shape:
 - **Providers say WHO; `strillix.layout` says WHAT.** A body's layout
   declares the surface and widget types it brings into existence; its
   providers choose the implementation of each slot. The two never overlap.
-- `hyprland.conf` is the rice's own hyprlang file (binds, unbinds, layout and
-  animations only). It is the `home` half's `rice.hyprland.conf`, carried into
-  stages as-is (§4, `/declared/rice.conf`).
-- `rice.hyprland.settings` (a Nix attrset of the same keys) is an optional
-  BUILD-only half: rendered LAST into the declared rice, never staged.
 
 ### The rices is versioned score, not runtime
 
@@ -7677,26 +7616,28 @@ does not read the body.
 
 `checks.rice-shape` asserts seven things about every discovered rice:
 
-- it carries its body (`rice.nix`), its `theme.json` and its `hyprland.conf`
-  (which may be empty);
+- it carries its body (`rice.nix`) and its `theme.json`, and no `hyprland.conf`;
 - the body has the shape above: only `description`, `system` and `home`, and a
   half takes only `members`, `providers` and `module`;
-- `hyprland.conf` sets no theme-owned key (the table above);
 - no `.nix` outside `rice.nix` and its `_widgets/` shelf (`strayNixFiles`),
   which would join the module merge silently and could set arbitrary host
   options;
 - no `.nix` carries a `../` path literal in its text (`escapingNixFiles`);
-- every value a body's `system` or `home` module sets, other than
-  `rice.hyprland.*`, is at priority 1000 (`lib.mkDefault`), and no module writes
-  any `wayland.windowManager.hyprland.*` key. The check calls each module with the
+- every value a body's `system` or `home` module sets is at priority 1000
+  (`lib.mkDefault`), and no module writes any `wayland.windowManager.hyprland.*`
+  key. The check calls each module with the
   arguments a rice is handed and reads each value's priority from its override
   wrapper. It refuses a module that declares `imports` or `options`, so the walk
   sees every value the module can set;
-- no file a rice runs (`.qml`, `.js`, `.nix`, `.json`, `.conf`, outside any
-  `design/` folder: `runFiles`) spells a name it shares with the shell and the
+- a declared `strillix.theme.wallpaper` is the rice's own
+  `wallpaper/<rice>-desktop.<ext>` (§4): the activation seed publishes the
+  declared path and `rice stage` finds the picture by that name, so a picture
+  under any other name would show after a rebuild and vanish on a stage;
+- no file a rice runs (`.qml`, `.js`, `.nix`, `.json`, outside any `design/`
+  folder: `runFiles`) spells a name it shares with the shell and the
   compositor the old way (`oldApiFiles`): `appid: "aoide"`, an `aoide:<name>`
-  shortcut, an `aoide-` layer namespace where a surface sets it, a layer rule
-  matches it or hyprglass lists it, `AOIDE_WALLPAPER` or `AOIDE_RIG_*`. They
+  shortcut, an `aoide-` layer namespace where a surface sets it,
+  `AOIDE_WALLPAPER` or `AOIDE_RIG_*`. They
   are `strillix`, `strillix:<name>`, `strillix-<slot>`, `STRILLIX_WALLPAPER`
   and `STRILLIX_RIG_*`; an old spelling matches nothing and fails without an
   error. An old type name (`AoideWallpaper`) is not scanned, since QML refuses
@@ -7717,12 +7658,16 @@ rices, so a rice that exists only in the runtime rices is judged when
 a documented convention backed by code review.
 
 **Migration to v1:** `rices/update-playbook.md` ("Rice bodies (v0 to
-v1)") is the step list: rewrite each `rice.nix` as a body, add its
-`hyprland.conf`, and drop the self-gate.
+v1)") is the step list: rewrite each `rice.nix` as a body and drop the
+self-gate.
 
 **Migration to v2:** `rices/update-playbook.md` ("Rice shape v1 to v2")
 has the steps: rename each shared name, then run `checks.rice-shape`. A
 machine copy is renamed the same way, then staged again.
+
+**Migration to v3:** `rices/update-playbook.md` ("Rice shape v2 to v3")
+has the steps: delete the rice's `hyprland.conf` and its body's `home` half,
+then run `checks.rice-shape`.
 
 ### The lock picture
 

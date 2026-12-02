@@ -157,23 +157,11 @@
   caller needing the widget-sync/hyprctl-apply tail reuses THAT, or the bare
   `crate::live`/`crate::widgets` primitives directly, never
   `handle_rice_stage`.
-- **`commands::rice::stage_rice_conf` is the ONE writer of the rice state
-  link, and it runs before `apply_live`.** The compositor's reload reads the
-  link, so the link must already name the new target when the reload fires.
-  The target is `rice_target_for`: read-only, decided in `plan_rice_stage`, so a
-  refused plan links nothing. A stage links the rice's own runtime
-  `hyprland.conf`; a re-pin (`rice mode declarative`) links the declared twin;
-  either falls back to the empty file. `sync_draft_in_place` calls it too, with
-  the rice's own target, never the draft's. Never fatal, reported as
-  `riceConf` in the envelope, and idempotent: an already-correct link is
-  `unchanged`. Tests cannot observe the order against `apply_live` (inert under
-  `cfg!(test)`); the order is the code's position, and a change that moves
-  `stage_rice_conf` after `apply_live` breaks the reload's view of the rice.
 - **`reload.rs`'s declarative arm reloads the compositor's config, and
   nothing else of the rice.** `live::reload_config` runs `hyprctl reload
   config-only`, guarded on `HYPRLAND_INSTANCE_SIGNATURE` and inert under
-  `cfg!(test)` like `apply_live`. It exists because a retargeted link's new
-  target is not guaranteed to be followed by Hyprland's own watcher.
+  `cfg!(test)` like `apply_live`. It drops what a stage set live, so the
+  compositor shows the build's config again.
 - **`commands::rice::stage_terminal_colors` is the ONE writer of
   `stage/terminal-colors.conf`, and every path that rewrites the staged
   theme calls it.** Today: `handle_rice_stage` (so `rice stage`, `rice mode
@@ -232,13 +220,11 @@
   produces byte-identical output with and without it. `rice compose` copies the
   field into a scaffolded `rice.nix` (`strillix.theme.polarity`), defaulting to
   `schema::POLARITY_DEFAULT` when the source notes carry none.
-- **`compose::render_rice_nix` emits a rice body (CONTRACTS §5, v2).** The
-  scaffold is an attrset with a `system` half (the ten `strillix` providers,
-  `STRILLIX_SLOTS`, and a `module` of theme) and a `home` half (`strillix`, and
-  `rice.hyprland.conf = ./hyprland.conf`). `rice compose` writes the
-  `hyprland.conf` of `--from` when it ships one, else `render_hyprland_conf`'s
-  header with no keys. Any change to the body shape is a §5 change: the test
-  `compose_*` in `commands/rice.rs` pins the emitted names.
+- **`compose::render_rice_nix` emits a rice body (CONTRACTS §5, v3).** The
+  scaffold is an attrset with a `system` half alone (the ten `strillix`
+  providers, `STRILLIX_SLOTS`, and a `module` of theme). Any change to the body
+  shape is a §5 change: the test `compose_*` in `commands/rice.rs` pins the
+  emitted names.
 - **`live::apply_live` resets, then overlays.** It runs `hyprctl reload
   config-only` as its own best-effort call, then the keyword batches
   (`live::hyprctl_calls` is the pure order), so a field a rice has no
@@ -431,8 +417,6 @@
 - **The rice lock is `lock::with_stage_lock`, on `stage_dir()`.** It is `aoide_storage::fs::with_lock_in(&stage_dir(), f)`; core's `with_stage_lock` locks the conducting stage. The two lock files never guard the same state, and `lock.rs`'s tests prove the split and that each domain still serialises its own writers. Do not route a rice writer through core's lock, or the reverse.
 - **The move is explicit, and only `strx migrate` runs it.** `migrate::migrate` moves each of `migrate::TREES` (`run/qml`, `run/elements`, `state/skwd-wall`, `state/captures`, `state/pointer-pos.json`) from `$AOIDE_ROOT` into `$STRILLIX_ROOT`, and deletes the `song` marker file the rice tree's earlier move left; `migrate::pending` is the read-only list `--check` prints. The home activation calls the verb on every switch. Never call either from a library getter, a core binary or a start-up hook.
 - **The move never clobbers, and an old path keeps only a clash.** A tree the strillix root lacks moves whole, by rename. One it holds is merged entry by entry: an entry it lacks moves, one with the same bytes is deleted from the old root, and one with other bytes (or one the filesystem refuses) stays where it is, is named on stderr, and makes the verb exit nonzero. A link moves as a link, and a link that already resolves to the new path is unlinked. One root for both moves nothing, and a `song` directory (rice state the earlier move never took) is left alone. Pinned by `migrate.rs`'s tests and `strillix/tests/migrate_gate.rs`.
-- **`rice_conf_link` is the first writer outside `$AOIDE_ROOT`.** It names `<home>/.local/state/strillix/rice.conf` (`<home>` = `aoide_home()`), because the renderer's Nix activation hardcodes that path, so the two halves must name one file. The one way to retarget it is `aoide_storage::fs::atomic_symlink` (a temp link renamed over it), never remove-then-link: a reader must see the old target or the new one. A test that exercises it sets `HOME` under the temp dir.
-- **`declared_rice_conf` is `$STRILLIX_ROOT/declared/rice.conf`, never under the stage override.** `empty_rice_conf` is `stage_dir()`'s `empty-hyprland.conf`, so it follows the rice stage and never the conducting override.
 
 ## Extension points
 

@@ -31,13 +31,10 @@ a config file). Paint-side — ships in `strillix`, not core.
   renders the staged rice's hyprlock dress, and
   `commands::rice::stage_lockscreen` writes `stage/hyprlock.conf` beside the
   terminal file, for a rice that ships a `lockscreen.<ext>` (`wallpaper`).
-  The rice state link (`~/.local/state/strillix/rice.conf`, CONTRACTS.md §4) is
-  retargeted by `commands::rice::stage_rice_conf` before the live apply: to the
-  rice's own `hyprland.conf`, or to the empty staging file when it has none.
   The declarative arm of `strx reload` (`reload.rs`) reloads the compositor's
   config through `live::reload_config`, and no rice file otherwise.
 - `compose` — the pure `rice compose` scaffolding engine: the rice body
-  (`rice.nix`, CONTRACTS §5 v2) and the `hyprland.conf` header it starts from.
+  (`rice.nix`, CONTRACTS §5 v3).
 - `wallpaper` — wallpaper-art derivation + resolution, and `stage/wallpaper.json`'s
   writers, which stamp the staged rice into every file they write
   (`stage_for_rice`, `stage_rice_default`, `stage_pick`, `staged_rice`;
@@ -135,12 +132,12 @@ a config file). Paint-side — ships in `strillix`, not core.
   several lines, and a file edited between the read and the rename, and
   reports `stagedDiffers` through
   `commands::refresh::staged_differs` (the machine copy's dress — `theme.json`,
-  `rice.nix`, `hyprland.conf`, `widgets/` — hashed against the shipped copy's).
+  `rice.nix`, `widgets/` — hashed against the shipped copy's).
   CONTRACTS.md, "Declaring a rice from the machine", is the contract. `rice
   list` reads the same two seams: `staged_diff` (the differing dress paths
   behind `staged_differs`) for each row's `pending` and `nixChanged`, and
   `declared_in_file` (the one live line, by the same lexer) for `nextRebuild`.
-- `paths` — the rice runtime's roots: `strillix_root()` (`$STRILLIX_ROOT`, default `<home>/.strillix`), the rice stage (`stage_dir()`), the declared twin, the rice tree (`rices_root`, `rice_dir`), the drafts, the live QML and element trees (`run_qml_dir`, `run_elements_dir`), the link `rice_conf_link()` (the one link outside `$AOIDE_ROOT`) and the checkout-relative `STRILLIX_SHELL_SRC`. Every rice path derives from here; core never names one.
+- `paths` — the rice runtime's roots: `strillix_root()` (`$STRILLIX_ROOT`, default `<home>/.strillix`), the rice stage (`stage_dir()`), the declared twin, the rice tree (`rices_root`, `rice_dir`), the drafts, the live QML and element trees (`run_qml_dir`, `run_elements_dir`) and the checkout-relative `STRILLIX_SHELL_SRC`. Every rice path derives from here; core never names one.
 - `lock` — `with_stage_lock`, the rice stage's own lock on `stage/.stage.lock`. It is the rice domain's counterpart to core's conducting lock; the two never guard the same file.
 - `migrate` — Strillix's one-shot move out of core's root: `migrate` (moves each of `TREES` from `$AOIDE_ROOT` into `$STRILLIX_ROOT`, merging and never clobbering, deletes the old `song` marker, and returns the old paths that stay) and `pending` (the read-only list `strx migrate --check` prints).
 - `mode` — `stage/mode.json`: which of staging, declarative or draft mode the rice system is in. Read and written only here.

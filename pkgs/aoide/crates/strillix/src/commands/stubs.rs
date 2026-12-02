@@ -404,7 +404,7 @@ mod tests {
         let rices = stage_root.join("rice").join("rices").join("dusk");
         std::fs::create_dir_all(&rices).unwrap();
         std::fs::write(rices.join("theme.json"), "{}").unwrap();
-        std::fs::write(rices.join("rice.nix"), "{\n  description = \"dusk\";\n  home = { members = [ \"strillix\" ]; };\n}\n").unwrap();
+        std::fs::write(rices.join("rice.nix"), "{\n  description = \"dusk\";\n  system = { };\n}\n").unwrap();
 
         let checkout = unique_tmp("declare-v1-body-checkout");
         aoide_test_support::git_in(&checkout, &["init", "-q"]);

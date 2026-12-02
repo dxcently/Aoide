@@ -15,7 +15,8 @@ covers only what's specific to dendrites.
   lanes read each other only through the facts `modules/nucleus/options.nix`
   declares. `quickshell`, `stylix` and `strillix` each set their fact
   `true`, from a file in their own directory (`mkFact` accepts any file under a
-  directory entry); a `wallpaper` provider sets `strillix.wallpaper.provider` to its own name
+  directory entry, or under `modules/dendrites/<name>/` when no entry names
+  it); a `wallpaper` provider sets `strillix.wallpaper.provider` to its own name
   (`mkDefault`), and every component slot's provider writes its own
   `strillix.components.<slot>` entry. A paint fact is declared once, in
   `modules/nucleus/options.nix`, and no dendrite declares it again.

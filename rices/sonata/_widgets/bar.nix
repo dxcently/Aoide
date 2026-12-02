@@ -7,7 +7,7 @@
 # `packages`: widgets/bar.qml shells out to `pactl` (`Quickshell.execDetached`,
 # the card-profile switch) and `pavucontrol` (the mixer launch). Both are
 # already carried by the strillix lane's own
-# `environment.systemPackages` (`modules/dendrites/strillix/default.nix`, `pkgs.pavucontrol`, `pkgs.pulseaudio #
+# `environment.systemPackages` (`modules/dendrites/strillix/runtime.nix`, `pkgs.pavucontrol`, `pkgs.pulseaudio #
 # for pactl only`) — this record names the same two packages so a later
 # consumer can derive the install list from the widget instead of a
 # hand-synced comment.

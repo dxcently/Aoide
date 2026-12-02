@@ -314,8 +314,7 @@ in
         # Bake the theme fragment into hyprland.conf. mkBefore (order 500) so
         # theme defaults land first; the hyprland behaviour lane's block
         # and the screenshot dendrite's binds follow at the default order
-        # (1000). The strillix renderer appends its one `source` line at mkAfter
-        # (1500), so the rice reads last. One `lines` option, several writers.
+        # (1000). One `lines` option, several writers.
         extraConfig = lib.mkBefore hyprNoteConfig;
       };
 

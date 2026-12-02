@@ -14,8 +14,7 @@ rice/
 │   │                              (sonata, the shipped baseline, is upstream-owned + evolving, like
 │   │                              nucleus/dendrites; every OTHER rice is clone-owned, never adopted-over)
 │   ├── <name>/                  one rice per folder, e.g. sonata (found by one typed scan, built in only when a host selects it)
-│   │   ├── rice.nix                the rice's body: system (ten strillix providers + theme) and home (strillix, hyprland.conf)
-│   │   ├── hyprland.conf           the rice's binds, unbinds, layout and animations (no theme keys)
+│   │   ├── rice.nix                the rice's body: system (ten strillix providers + theme)
 │   │   ├── theme.json             this rice's resolved theme values
 │   │   ├── palette/                (planned) transpose keys — variants `rice transpose` swaps among
 │   │   ├── sounds/                 (planned) notification + system sounds (chimes dimension)

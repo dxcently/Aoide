@@ -1,5 +1,7 @@
 # lib/facts.nix — the enable-fact type. `mkFact name` is the option type of a fact
-# whose owner is the dendrite the catalogue names for `name` (modules/default.nix).
+# whose owner is the dendrite the catalogue names for `name` (modules/default.nix),
+# or the directory `modules/dendrites/<name>/` when the catalogue names none (the
+# strillix runtime, which its providers reach by path).
 # Shared by the NixOS option contract (modules/nucleus/options.nix) and by the
 # Home Manager declaration of the same contract (modules/nucleus/options.nix is
 # imported into both), so a fact is refused the same way in either evaluation.
@@ -12,7 +14,7 @@ in
   mkFact =
     name:
     let
-      owner = toString catalogue.${name};
+      owner = toString (catalogue.${name} or (../modules/dendrites + "/${name}"));
     in
     types.bool
     // {
@@ -22,7 +24,7 @@ in
         loc: defs:
         let
           # The owner is the file the catalogue names for `name`, or any file
-          # under it when the entry is a directory (`strillix = ./dendrites/strillix;`):
+          # under it when the entry is a directory (`quickshell = ./dendrites/quickshell;`):
           # a lane may import the owner's files by path, and the fact it sets
           # is still written from the owner's directory.
           fromOwnerOrDecl =

@@ -1,6 +1,6 @@
 # tests/consumer/hosts/strillix-only.nix — Strillix with Aoide off.
 #
-# The desktop aggregation alone: the renderer, its ten components and the theme.
+# The desktop aggregation alone: its ten components and the theme.
 # No `nucleus` aggregation, so no `aoided` member, and `aoide.enable` is left at
 # its default, off. The two scalars below name the user and the root the desktop's
 # units read; they do not turn the core on.

@@ -68,8 +68,5 @@ guards false; a host assembled by the constructor imports only the lanes it
 selected. Enabling the behaviour without the look is harmless: home-manager
 only writes `hyprland.conf` when its own hyprland module is enabled.
 
-`hyprland.conf` has three writers, in order: the look (mkBefore, 500), the
-behaviour and screenshot binds (1000), and the strillix renderer (mkAfter, 1500),
-whose one `source = ~/.local/state/strillix/rice.conf` line makes the rice's rice
-the last word. The renderer is the only writer that names a file outside Nix's
-own output: the state link is retargeted by `strx rice stage` without a rebuild.
+`hyprland.conf` has two writers, in order: the look (mkBefore, 500), then the
+behaviour and screenshot binds (1000).

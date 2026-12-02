@@ -131,9 +131,8 @@ by decision — no embedded database yet
   nothing else; its no-override fallback is `state_dir().join("stage")`.
 
   The rice runtime is not core's. The rice stage (`$STRILLIX_ROOT/stage/`),
-  the declared twin, the rice link, the rice tree and the checkout-relative
-  shell source path (`STRILLIX_SHELL_SRC`) live in `strillix-rice`'s `paths`.
-  `atomic_symlink` is the retarget: a temp link renamed over the link.
+  the declared twin, the rice tree and the checkout-relative shell source
+  path (`STRILLIX_SHELL_SRC`) live in `strillix-rice`'s `paths`.
 
   **What lives in `ground`.** The write and lock family is `ground::fs`: the
   atomic and private writes, the migration copy, the seed, the lock files,

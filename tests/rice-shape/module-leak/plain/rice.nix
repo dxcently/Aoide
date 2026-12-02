@@ -6,9 +6,4 @@
       strillix.theme.polarity = "dark";
     };
   };
-  home = {
-    module = {
-      rice.hyprland.conf = ./hyprland.conf;
-    };
-  };
 }

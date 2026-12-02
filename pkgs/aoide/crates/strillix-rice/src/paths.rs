@@ -238,35 +238,6 @@ pub fn declared_venue() -> std::path::PathBuf {
     strillix_root().join("declared").join("venue.json")
 }
 
-/// The state link the compositor sources for the rice:
-/// `<home>/.local/state/strillix/rice.conf` (CONTRACTS.md §4), `<home>` being
-/// [`aoide_protocol::aoide_home`], the one home source [`root`] and
-/// [`strillix_root`] default through. Not `$XDG_STATE_HOME`: the renderer's
-/// Nix activation hardcodes that path, so the two halves name one file. Its
-/// target is the declared twin ([`declared_rice_conf`]) or a staged
-/// `hyprland.conf` (`rice stage`).
-pub fn rice_conf_link() -> std::path::PathBuf {
-    aoide_protocol::aoide_home()
-        .join(".local")
-        .join("state")
-        .join("strillix")
-        .join("rice.conf")
-}
-
-/// The declared twin of the rice: `$STRILLIX_ROOT/declared/rice.conf`, the
-/// file the renderer's own Nix output is linked to. Under [`strillix_root`]: the
-/// renderer writes under `strillix.root`.
-pub fn declared_rice_conf() -> std::path::PathBuf {
-    strillix_root().join("declared").join("rice.conf")
-}
-
-/// The staging-owned empty rice, `<stage>/empty-hyprland.conf`: the target a
-/// stage links to when its rice ships no `hyprland.conf`, so the link never
-/// keeps the previous rice's binds.
-pub fn empty_rice_conf() -> std::path::PathBuf {
-    stage_dir().join("empty-hyprland.conf")
-}
-
 /// A committed rice's drafts root: `<rice>/rices/<name>/drafts/` —
 /// durable scratch for `rice draft save`, gitignored and outside `stage/` (a
 /// draft is NOT the live stage, and NOT committed truth; that distinction is
@@ -320,8 +291,6 @@ mod tests {
         assert_eq!(declared_notes(), root.join("declared").join("theme.json"));
         assert_eq!(declared_venue(), root.join("declared").join("venue.json"));
         assert_eq!(rice_record("moonlight"), root.join("declared").join("rices").join("moonlight.json"));
-        assert_eq!(declared_rice_conf(), root.join("declared").join("rice.conf"));
-        assert_eq!(empty_rice_conf(), root.join("stage").join("empty-hyprland.conf"));
     }
 
     #[test]
@@ -459,31 +428,5 @@ mod tests {
         assert_eq!(aoide_storage::fs::root(), home.join(".aoide"));
         assert_eq!(strillix_root(), home.join(".strillix"));
         assert_eq!(strillix_root(), home.join(".strillix"));
-    }
-
-    #[test]
-    fn rice_conf_seams_name_home_for_the_link_and_the_root_for_the_twin() {
-        let _guard = aoide_test_support::env_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let _env = aoide_test_support::EnvSaver::capture(&["HOME", "AOIDE_ROOT", "STRILLIX_ROOT", "STRILLIX_ROOT", "AOIDE_STAGE_DIR"]);
-        let home = scratch("strillix-test-rice-home");
-        let root = scratch("strillix-test-rice-root");
-        std::env::set_var("HOME", &home);
-        std::env::set_var("AOIDE_ROOT", &root);
-        std::env::set_var("STRILLIX_ROOT", &root);
-        std::env::set_var("STRILLIX_ROOT", &root);
-        std::env::remove_var("AOIDE_STAGE_DIR");
-
-        assert_eq!(
-            rice_conf_link(),
-            std::path::PathBuf::from(&home).join(".local/state/strillix/rice.conf"),
-        );
-        assert_eq!(
-            declared_rice_conf(),
-            std::path::PathBuf::from(&root).join("declared/rice.conf"),
-        );
-        assert_eq!(
-            empty_rice_conf(),
-            std::path::PathBuf::from(&root).join("stage/empty-hyprland.conf"),
-        );
     }
 }

@@ -1,4 +1,4 @@
-# The rice's hyprland keys are rice.hyprland.*, never the base's settings.
+# A rice sets no Hyprland keys, the base's settings among them.
 {
   home = {
     module = { lib, ... }: {

@@ -314,7 +314,7 @@ preferences that belong with them, and imports nothing:
     # Single-implementation members: catalogue names, nothing else.
     members = [
       "hyprland-packages"
-      "strillix"
+      "stylix"
     ];
 
     # Provider-bearing members. The key is the catalogue name; the value is the
@@ -625,7 +625,7 @@ files. Host selection of that default is NOT a separate source change any more:
 a host names the rices it builds in in its own module (`habit.rice.declared` /
 `habit.rice.available`). The rice hook registers each `rice.nix` as an
 aggregation, habit imports only the DECLARED rice's body (it brings the paint:
-the ten component providers and the renderer), and
+the ten component providers), and
 `declared ∪ available` — the built-in set, published as
 `strillix.rices.builtIn` — decides the widgets copied into the deployed tree,
 the packages installed, the folders `pkgs/strillix-rices` ships for that host,

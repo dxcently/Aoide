@@ -18,13 +18,12 @@
 #      check is what fails if one is ever committed or left behind.
 #
 #   3. rice-shape — a committed rice under rices/<name>/ carries its
-#      body (`rice.nix`), its `theme.json` and its `hyprland.conf`, the body
-#      is the aggregation shape, the `hyprland.conf` keeps the theme's keys
-#      out, a rice's module values sit under lib.mkDefault, and no file it
-#      runs spells a namespace, a shortcut or a variable it shares with the
-#      shell the old way. No `.nix` anywhere else: an extra module in a rice
-#      folder would join the merge silently and could set arbitrary host
-#      options.
+#      body (`rice.nix`) and its `theme.json` and no `hyprland.conf`, the
+#      body is the aggregation shape, a rice's module values sit under
+#      lib.mkDefault, and no file it runs spells a namespace, a shortcut or a
+#      variable it shares with the shell the old way. No `.nix` anywhere else:
+#      an extra module in a rice folder would join the merge silently and could
+#      set arbitrary host options.
 #
 #   4. fmt — `nixfmt --check` over every `.nix` file in the flake's own
 #      COMMITTED source (flake.nix's declared `formatter`, run by nothing
@@ -174,22 +173,19 @@ let
       present == [ ]
     ) "the source tree holds gitignored rice runtime state: ${builtins.toString present}";
 
-  # ── Check 3: rice shape (CONTRACTS.md §5, rice shape v2) ───────────────────
+  # ── Check 3: rice shape (CONTRACTS.md §5, rice shape v3) ───────────────────
   # A committed rice under rices/<name>/ is a folder of notes and one
   # body. These are checked, each because a failure is silent elsewhere:
   #
   #   - `rice.nix` is an attrset of `system` and/or `home` halves, and a half
   #     takes only `members`, `providers` and `module` (habit's readBody refuses
   #     anything else, but only for a SELECTED rice; this runs for every rice);
-  #   - `theme.json` and `hyprland.conf` exist. `hyprland.conf` may be empty,
-  #     and the staging engine links to a staging-owned empty file when a rice
-  #     ships none, so a rice with no binds never keeps the previous one's;
-  #   - `hyprland.conf` carries no key the THEME owns (gaps, rounding, borders,
-  #     blur, colours). The theme renders those into the same rice, so a second
-  #     writer would race it: the rice file keeps binds, layout and animations;
-  #   - every value a rice module sets, other than `rice.hyprland.*`, is under
-  #     lib.mkDefault, and no module writes wayland.windowManager.hyprland.settings
-  #     (`moduleProblemList`, below);
+  #   - `theme.json` exists, and no `hyprland.conf` does: since rice shape v3
+  #     nothing reads a rice's Hyprland file, so one left in a rice is a silent
+  #     no-op;
+  #   - every value a rice module sets is under lib.mkDefault, and no module
+  #     writes any wayland.windowManager.hyprland key (`moduleProblemList`,
+  #     below);
   #   - no stray `.nix` joins the module merge, and no `.nix` names a path out of
   #     its own folder (`strayNixFiles`, `escapingNixFiles`).
   #   - a declared `strillix.theme.wallpaper` is the rice's own `wallpaper/<rice>-desktop.<ext>`,
@@ -199,10 +195,10 @@ let
   #     (`oldApiFiles`): an old spelling matches nothing, and a machine copy
   #     brought back by `strx rice declare` is where one would come from.
   #
-  # The body, the hyprland.conf, the rice modules and the run files are the reads
-  # here that look inside a file. A module is CALLED, and its values are walked
-  # for their priority only: attrset shape and `_type` tags are forced, a leaf
-  # value is not.
+  # The body, the rice modules and the run files are the reads here that look
+  # inside a file. A module is CALLED, and its values are walked for their
+  # priority only: attrset shape and `_type` tags are forced, a leaf value is
+  # not.
   riceShape =
     {
       ricesRoot,
@@ -254,46 +250,24 @@ let
             ) halves
           );
 
-      # Keys the theme owns, as hyprlang writes them: `key = …` beside any
-      # `general:`/`decoration:` prefix or inside a block, and the block heads
-      # themselves. A comment line never counts.
-      themeKey = "(gaps_in|gaps_out|gaps_workspaces|rounding|border_size|col\\.[A-Za-z_0-9]+|blur:[A-Za-z_]+)[[:space:]]*=.*";
-      themeBlock = "(general|decoration|blur)[[:space:]]*\\{.*";
-      themeLine =
-        line:
-        builtins.match "[[:space:]]*#.*" line == null
-        && (
-          builtins.match "(.*[[:space:]{;:])?${themeKey}" line != null
-          || builtins.match "(.*[[:space:]{;:])?${themeBlock}" line != null
-        );
-      themeLeaks =
-        name:
-        let
-          file = ricesRoot + "/${name}/hyprland.conf";
-        in
-        lib.filter themeLine (lib.splitString "\n" (builtins.readFile file));
-
       incomplete = builtins.filter (
         name:
         !(builtins.pathExists (ricesRoot + "/${name}/rice.nix"))
         || !(builtins.pathExists (ricesRoot + "/${name}/theme.json"))
-        || !(builtins.pathExists (ricesRoot + "/${name}/hyprland.conf"))
       ) discoveredNames;
       badBodies = builtins.filter (
         name: builtins.pathExists (ricesRoot + "/${name}/rice.nix") && bodyProblem name != null
       ) discoveredNames;
-      leaking = builtins.filter (
-        name: builtins.pathExists (ricesRoot + "/${name}/hyprland.conf") && themeLeaks name != [ ]
+      hyprlandFiles = builtins.filter (
+        name: builtins.pathExists (ricesRoot + "/${name}/hyprland.conf")
       ) discoveredNames;
 
       # `appid: "aoide"`; a declared `"aoide:<name>"` shortcut (a `$` there
-      # starts a Nix `${name}`) or a bind `global, aoide:<name>`; an `aoide-`
-      # layer namespace where a surface sets it (`namespace:`, `layerNamespace:`,
-      # `"namespace":`, `namespace =`), a layer rule matches it
-      # (`match:namespace`) or hyprglass lists it, first or later
-      # (`namespaces = strillix-dock, aoide-launcher`); and the two variables.
-      # A type name is not read: QML refuses an old one when the widget loads.
-      oldApi = ''appid[[:space:]]*:[[:space:]]*"aoide"|"aoide:[[:alnum:]_$]|global,[[:space:]]*aoide:|[Nn]amespaces?"?[[:space:]]*[:=]?[[:space:]]*"?aoide-|namespaces[[:space:]]*=[[:space:]]*([a-z0-9-]+[[:space:]]*,[[:space:]]*)*aoide-|AOIDE_WALLPAPER|AOIDE_RIG_'';
+      # starts a Nix `${name}`); an `aoide-` layer namespace where a surface sets
+      # it (`namespace:`, `layerNamespace:`, `"namespace":`, `namespace =`); and
+      # the two variables. A type name is not read: QML refuses an old one when
+      # the widget loads.
+      oldApi = ''appid[[:space:]]*:[[:space:]]*"aoide"|"aoide:[[:alnum:]_$]|[Nn]amespaces?"?[[:space:]]*[:=]?[[:space:]]*"?aoide-|AOIDE_WALLPAPER|AOIDE_RIG_'';
       oldApiFiles = builtins.filter (
         rel: builtins.length (builtins.split oldApi (builtins.readFile (ricesRoot + "/${rel}"))) > 1
       ) runFiles;
@@ -301,11 +275,9 @@ let
       # ── A rice module sets its values under lib.mkDefault ─────────────────────
       # CONTRACTS.md §5, "The body". A rice is a default for its slots and its
       # paint: a host's plain value outranks it, and a rice's plain value would
-      # outrank the host's mkDefault. So every value a rice module sets, other than
-      # `rice.hyprland.*` (the rice's own options, sourced after the base), is
-      # priority 1000, and `wayland.windowManager.hyprland.settings` is refused
-      # outright: the rice's hyprland keys go through `rice.hyprland`, where the
-      # theme and the host can see them.
+      # outrank the host's mkDefault. So every value a rice module sets is
+      # priority 1000, and any `wayland.windowManager.hyprland` key is refused
+      # outright: a rice sets no Hyprland keys.
       #
       # The walk reads each value's shape and its priority from the override
       # wrapper it carries. A list or a string is never forced past its shape, and
@@ -387,17 +359,17 @@ let
               "hyprland"
             ]
           ) leaves;
-          unwrapped = lib.filter (l: l.prio != 1000 && lib.head l.path != "rice") leaves;
+          unwrapped = lib.filter (l: l.prio != 1000) leaves;
         in
         if extraKeys != [ ] then
           [ "${where} declares ${lib.concatStringsSep ", " extraKeys}; a rice module only sets values" ]
         else if baseHyprland != [ ] then
           [
-            "${where} writes ${shown (lib.take 4 (lib.head baseHyprland).path)}; a rice's hyprland keys are rice.hyprland.* (CONTRACTS.md §5)"
+            "${where} writes ${shown (lib.take 4 (lib.head baseHyprland).path)}; a rice sets no Hyprland keys (CONTRACTS.md §5)"
           ]
         else if unwrapped != [ ] then
           [
-            "${where} sets ${shown (lib.head unwrapped).path} outside lib.mkDefault; wrap the module's values in `config = lib.mkDefault { … };` (rice.hyprland.* excepted)"
+            "${where} sets ${shown (lib.head unwrapped).path} outside lib.mkDefault; wrap the module's values in `config = lib.mkDefault { … };`"
           ]
         else
           [ ];
@@ -428,7 +400,7 @@ let
         && incomplete == [ ]
         && escapingNixFiles == [ ]
         && badBodies == [ ]
-        && leaking == [ ]
+        && hyprlandFiles == [ ]
         && moduleProblemList == [ ]
         && oldApiFiles == [ ]
       )
@@ -439,14 +411,14 @@ let
           "a rice's `.nix` TEXT carries a `../` path literal (CONTRACTS.md §5): ${builtins.toString escapingNixFiles}"
         else if badBodies != [ ] then
           "rice.nix is not a body (system/home halves, CONTRACTS.md §5) in: ${builtins.toString badBodies}: ${bodyProblem (builtins.head badBodies)}"
-        else if leaking != [ ] then
-          "hyprland.conf sets a theme-owned key (gaps, rounding, borders, blur, colours) in: ${builtins.toString leaking}"
+        else if hyprlandFiles != [ ] then
+          "a rice carries no hyprland.conf since rice shape v3 (CONTRACTS.md §5); delete it in: ${builtins.toString hyprlandFiles}"
         else if moduleProblemList != [ ] then
           builtins.head moduleProblemList
         else if oldApiFiles != [ ] then
           "a rice spells a name it shares with the shell the old way (appid \"aoide\", an aoide: shortcut, an aoide- layer namespace, AOIDE_WALLPAPER or AOIDE_RIG_*), which CONTRACTS.md §5 spells strillix, in: ${builtins.toString oldApiFiles}"
         else
-          "no rice.nix, theme.json or hyprland.conf in: ${builtins.toString incomplete}"
+          "no rice.nix or theme.json in: ${builtins.toString incomplete}"
       }";
 
   # ── Check 4: nixfmt --check over the committed source ──────────────────────

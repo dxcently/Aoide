@@ -6,10 +6,9 @@ rice — its theme, plus the slots the staging engine resolves for it.
 ## Rice bodies (v0 to v1: `rice.nix` as a body)
 
 A rice's `rice.nix` is an attrset, the body the constructor reads as data:
-`system` (the paint: the ten `strillix` providers and the `module` of theme and
-layout) and `home` (the `strillix` renderer and `rice.hyprland.conf`). This is
-the migration of a v0 rice (`CONTRACTS.md` §5, "Enforcement"), and the step list
-for a new rice is the same:
+`system`, the paint: the ten `strillix` providers and the `module` of theme and
+layout. This is the migration of a v0 rice (`CONTRACTS.md` §5, "Enforcement"),
+and the step list for a new rice is the same:
 
 1. Write `rice.nix` as the body in the shape `rices/sonata/rice.nix` has
    (or `pkgs/aoide/crates/strillix-rice` scaffolds with `strx rice compose`).
@@ -17,16 +16,13 @@ for a new rice is the same:
    `strillix.theme`, all inside one `config = lib.mkDefault { … };`. Nothing else
    in the `module` but `strillix.theme` and `strillix.layout`.
 3. Keep the ten providers in `system.providers` as `"strillix"` (or a provider a
-   consumer adds). Keep `home.members = [ "strillix" ]`.
-4. Write `hyprland.conf` beside it: the binds, unbinds, layout and animations.
-   An empty file (a header only) is valid. The gaps, rounding, borders, blur
-   and colours are the theme's: `checks.rice-shape` refuses them in this file.
-5. Name the rice's module arguments by what they are: `lib` (for `lib.mkDefault`),
+   consumer adds).
+4. Name the rice's module arguments by what they are: `lib` (for `lib.mkDefault`),
    `rice` and `borrow`, and `pkgs` only when used. `{ lib, ... }:` is the usual
    shape for a module that sets only theme.
-6. Remove any self-gate: a body is read only when its rice is performed, so
+5. Remove any self-gate: a body is read only when its rice is performed, so
    `config.strillix.rice == "<name>"` has no place in it.
-7. Run `checks.rice-shape` (`nix build .#checks.x86_64-linux.rice-shape`) and
+6. Run `checks.rice-shape` (`nix build .#checks.x86_64-linux.rice-shape`) and
    `tests/selection/run.sh`.
 
 The `theme.json` beside the body is the same values as a hand- or agent-
@@ -164,8 +160,8 @@ shape changes, and nothing answers to the old names:
 To migrate a rice:
 
 1. Rename every v1 name in the files it runs, comments included: each `.qml`,
-   `.js`, `.nix`, `.json` and `.conf` outside any `design/` folder, its
-   `rice.nix`, `theme.json`, `hyprland.conf` and `_widgets/` among them.
+   `.js`, `.nix` and `.json` outside any `design/` folder, its `rice.nix`,
+   `theme.json` and `_widgets/` among them.
 2. Run `checks.rice-shape`: it names each of those files that still spells a
    namespace, a shortcut or a variable the v1 way. An old type name is not
    scanned; QML refuses it when the widget loads.
@@ -184,6 +180,33 @@ the healthcheck may call the desktop `blank`.
 
 A venue that binds the shortcuts or lists the namespaces itself (keybinds,
 layerrules, hyprglass) renames them in the same update that brings v2 in.
+
+## Rice shape v2 to v3: a rice carries no Hyprland file
+
+v3 removes the rice's Hyprland seam. Hyprland 0.57 reads a Lua config, and
+nothing renders, sources or stages a rice's `hyprland.conf` any more: the
+binds, layout and animations are the host's (`dendrites/compositor/hyprland`),
+and the gaps, rounding, borders, blur and colours stay the theme's.
+
+To migrate a rice:
+
+1. Delete its `hyprland.conf`. A bind, layout or animation the host should
+   keep moves into the host's own compositor config.
+2. Delete the `home` half of its `rice.nix` (`members = [ "strillix" ]` and
+   `rice.hyprland.conf`). The `strillix` renderer and its `rice.hyprland`
+   options are gone: where the rice reaches a user with a home
+   (`home.enable = true`), a body that still names the `strillix` member
+   fails to evaluate, and on a host with no such user the half is never read.
+3. Run `checks.rice-shape`: it refuses a rice that still carries a
+   `hyprland.conf`, and a rice module that writes any
+   `wayland.windowManager.hyprland` key.
+
+A built-in rice's machine copy under `$STRILLIX_ROOT/rices` loses its
+`hyprland.conf` at the switch, through `strx rice refresh`, where the machine
+has not changed it since refresh last recorded it; any other copy keeps it,
+and nothing reads it. Nothing writes or reads
+`~/.local/state/strillix/rice.conf`, `$STRILLIX_ROOT/declared/rice.conf` or
+`$STRILLIX_ROOT/stage/empty-hyprland.conf` any more; delete them by hand.
 
 ## What this playbook does NOT cover
 

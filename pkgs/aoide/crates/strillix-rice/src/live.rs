@@ -180,9 +180,8 @@ fn on_hyprland() -> bool {
     std::env::var("HYPRLAND_INSTANCE_SIGNATURE").map(|v| !v.is_empty()).unwrap_or(false)
 }
 
-/// `hyprctl reload config-only`, alone: the compositor re-reads the rice link it
-/// sources. A retargeted link's new target is not guaranteed to be followed by
-/// Hyprland's own file watcher, so the declarative arm of `strillix reload`
+/// `hyprctl reload config-only`, alone: the compositor re-reads its config,
+/// dropping what a stage set live. The declarative arm of `strillix reload`
 /// (`commands/reload.rs`) asks for it. Guarded and inert exactly as
 /// [`apply_live`] is, and reports the same way.
 pub fn reload_config() -> &'static str {

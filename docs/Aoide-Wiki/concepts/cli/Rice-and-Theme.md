@@ -137,8 +137,7 @@ strx rice compose <name> [--from <rice>] [--force] [--json]
   `rices/<name>/` (never the templates dir — compose TO always
   lands in the host rices), all atomic:
   `rice.nix` (a body copying `--from`'s palette/window/geometry into
-  `strillix.theme.*`, with the ten strillix providers and the `strillix` renderer),
-  `hyprland.conf` (`--from`'s when it ships one, else a header with no keys),
+  `strillix.theme.*`, with the ten strillix providers),
   `theme.json` (verbatim mirror of `--from`'s), `design/intent.md`
   (honest-empty template), `widgets/.gitkeep`.
 - **Output:** data `{name, from, nextSteps: [...]}`.
@@ -182,7 +181,7 @@ strx rice list [--json]
   pair, `stagingRice` the last-staged rice, `declared` the declared one (each
   null when absent). `ok` is false with `reason` `unreadable` or
   `invalid-json` when the notes do not parse. `pending` is true when a dress
-  file (`theme.json`, `rice.nix`, `hyprland.conf`, `widgets/`) differs from the
+  file (`theme.json`, `rice.nix`, `widgets/`) differs from the
   shipped copy, or the build ships no copy of the rice (performing it needs a
   rebuild); `nixChanged` is true when `rice.nix` is one of those files. Both
   are null when the templates dir is absent or a read fails, and `nixChanged`

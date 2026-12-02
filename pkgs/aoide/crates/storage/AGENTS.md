@@ -221,9 +221,9 @@
   split exists to remove (root `AGENTS.md`'s core-vs-strillix boundary,
   applied to the stage tree itself).
 - **The rice paths are `strillix-rice`'s, not core's.** The rice stage, the
-  declared twin, the rice link `rice.conf` and the rice tree's roots are
-  `strillix_rice::paths`, and core never names them. The invariants for those
-  paths, and for the rice link's own writer, live in `strillix-rice/AGENTS.md`.
+  declared twin and the rice tree's roots are `strillix_rice::paths`, and core
+  never names them. The invariants for those paths live in
+  `strillix-rice/AGENTS.md`.
 - **`conducting_stage_dir` is a path, and nothing more.** It resolves
   `$AOIDE_STAGE_DIR` or `state/stage/` from the environment and touches no
   file: nothing is moved, made or read, and no `Once` runs. A pre-split

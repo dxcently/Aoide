@@ -18,9 +18,7 @@ file covers only the strillix lane.
   habit reads `habit.home` only on a selected module's top level, so a
   `habit.home` inside `runtime.nix` fails; and a catalogue entry is applied
   under its catalogue key, not its path, so a catalogue file imported again by
-  path is applied twice. `default.nix` is the catalogue's renderer and imports
-  neither half: a host that selects `strillix` alone gets the rice seams and no
-  shell, and the shell comes only with a `strillix` provider.
+  path is applied twice. The shell comes only with a `strillix` provider.
 - **The home half is a plain home module, `runtime-home.nix`.** It reads its own
   module arguments (`aoideInputs`, `ricesRoot`) and the forwarded `aoide.*` and
   `strillix.*` options, never `osConfig`. The options are declared once, in
@@ -49,22 +47,6 @@ file covers only the strillix lane.
   onto it. Login shells reach the shipped rices through the installed strillix on
   PATH, not through `environment.sessionVariables`.
 
-- **The renderer writes `hyprland.conf` by one line and reads no runtime
-  fact.** Its `extraConfig` is one `source` line at `mkAfter`, after the
-  look (500) and the behaviour (1000). It reads `rice.hyprland.*` (its own
-  options), Home Manager's `wayland.windowManager.hyprland` state (`enable`,
-  `finalPackage`, `configType`, `importantPrefixes`, `sourceFirst`), and
-  `config.aoide.root` (the forwarded core option). It never sets `strillix.enable`: that fact means
-  "the strillix runtime is present", and only `runtime.nix` can say so.
-- **Render order is fixed: the rice's `hyprland.conf` first, the Nix settings
-  last.** A setting in `rice.hyprland.settings` therefore overrides the rice's
-  own line for the same key, and a host's `rice.hyprland.host` is sourced after
-  both. Swapping the order silently changes which value wins.
-- **The state link is relinked only when it is absent or names the twin.** A
-  staged link is another writer's current rice and must survive a rebuild
-  (house rule 10), so the activation never overwrites one. Only the stage
-  writers (`rice stage` and its siblings, in `commands/rice.rs`) retarget a
-  link that is not the twin.
 - **The import of the runtime pair is unconditional.** A provider imports
   `./runtime.nix` and `./runtime-home.nix` on every host that selects it; no
   `mkIf` gates the import, because the module system dedups by path and a
@@ -84,8 +66,6 @@ file covers only the strillix lane.
   (`<slot> = { providers.strillix = ./dendrites/strillix/<slot>.nix; };`), and the
   file imports the runtime pair BY PATH, as above.
 - A new lane that needs the runtime imports the pair by path, as above.
-- A new rice seam is one more `rice.hyprland.*` option in `default.nix`, and
-  it belongs in the rendered file's place in the order above.
 - A new unit or activation step of the runtime's home half goes in
   `runtime-home.nix`, not in a new `habit.home`.
 
@@ -93,6 +73,4 @@ file covers only the strillix lane.
 
 A change to what the runtime pair imports, sets or publishes, or to which
 slot a provider here fills and what it owns, updates this file, `README.md`,
-and CONTRACTS.md §0/§2/§4 where they name it. A change to the renderer's render
-order, its state link, or its declared twin updates CONTRACTS.md §4 (the three
-rice files) and the storage and rice READMEs that write them.
+and CONTRACTS.md §0/§2/§4 where they name it.

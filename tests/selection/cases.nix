@@ -68,23 +68,28 @@ rec {
     in
     builtins.concatStringsSep "," inv.aggregation;
 
-  # Strillix stands without Aoide. A host that selects the renderer and not
-  # the core evaluates to a selection with the renderer on, `aoided` off, and the
-  # renderer's own file importing as a module. The renderer gates on its own fact;
-  # `aoide.enable` puts AOIDE_CORE_BIN on the bridge and in the focus wrapper. The
-  # core scalars (AOIDE_USER, AOIDE_ROOT, AOIDE_FLAKE_ROOT) are set either way.
+  # Strillix stands without Aoide. A host that selects a strillix component and
+  # not the core evaluates to a selection with that component on, `aoided` off,
+  # and the provider's own file importing as a module. `aoide.enable` puts
+  # AOIDE_CORE_BIN on the bridge and in the focus wrapper. The core scalars
+  # (AOIDE_USER, AOIDE_ROOT, AOIDE_FLAKE_ROOT) are set either way.
   strillixWithoutAoide =
     let
-      selection = selectionOf { dendrites.strillix.enable = true; };
-      renderer = composition.implOf selection.catalogue "strillix" selection.dendrites.strillix.provider;
+      selection = selectionOf {
+        dendrites.bar = {
+          enable = true;
+          provider = "strillix";
+        };
+      };
+      provider = composition.implOf selection.catalogue "bar" selection.dendrites.bar.provider;
       imports =
         let
-          m = import renderer.path;
+          m = import provider.path;
         in
         builtins.isAttrs m || builtins.isFunction m;
     in
     builtins.concatStringsSep ":" [
-      (lib.boolToString selection.dendrites.strillix.enable)
+      (lib.boolToString selection.dendrites.bar.enable)
       (lib.boolToString selection.dendrites.aoided.enable)
       (lib.boolToString imports)
     ];

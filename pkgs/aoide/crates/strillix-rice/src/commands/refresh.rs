@@ -263,9 +263,9 @@ fn hash_file(path: &Path) -> Result<String, String> {
 }
 
 /// The dress files of `rice`'s machine copy that differ from its shipped copy
-/// under `templates`, as sorted relative paths: `theme.json`, `rice.nix`,
-/// `hyprland.conf` and everything under `widgets/`, compared by hash, a file on
-/// one side only counting as a difference. `None` when there is no shipped copy.
+/// under `templates`, as sorted relative paths: `theme.json`, `rice.nix` and
+/// everything under `widgets/`, compared by hash, a file on one side only
+/// counting as a difference. `None` when there is no shipped copy.
 /// A rice with no machine copy differs in nothing. Symlinks on either side are
 /// not compared.
 pub(crate) fn staged_diff(rice: &str, templates: &Path) -> Result<Option<Vec<String>>, String> {
@@ -280,7 +280,7 @@ pub(crate) fn staged_diff(rice: &str, templates: &Path) -> Result<Option<Vec<Str
     let dressed = |tree: BTreeMap<String, PathBuf>| -> BTreeMap<String, PathBuf> {
         tree.into_iter()
             .filter(|(rel, _)| {
-                matches!(rel.as_str(), "theme.json" | "rice.nix" | "hyprland.conf")
+                matches!(rel.as_str(), "theme.json" | "rice.nix")
                     || rel.starts_with("widgets/")
             })
             .collect()
@@ -616,14 +616,15 @@ mod tests {
     }
 
     #[test]
-    fn staged_differs_sees_a_hand_edited_hyprland_conf() {
-        let fx = Fx::new("staged-differs-hyprland");
+    fn staged_differs_sees_a_hand_edited_rice_nix_and_not_a_hyprland_conf() {
+        let fx = Fx::new("staged-differs-rice-nix");
         fx.store("theme.json", "{}");
-        fx.store("hyprland.conf", "bind = SUPER, Q, killactive,\n");
+        fx.store("rice.nix", "{ }\n");
         fx.machine("theme.json", "{}");
+        fx.machine("rice.nix", "{ }\n");
         fx.machine("hyprland.conf", "bind = SUPER, Q, killactive,\n");
         assert_eq!(staged_differs("sonata", &fx.templates), Ok(false));
-        fx.machine("hyprland.conf", "bind = SUPER, Q, exec, true\n");
+        fx.machine("rice.nix", "{ system = { }; }\n");
         assert_eq!(staged_differs("sonata", &fx.templates), Ok(true));
     }
 

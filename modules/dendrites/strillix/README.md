@@ -1,14 +1,11 @@
 # modules/dendrites/strillix
 
-Two roles in one directory. The catalogue entry `strillix` is the RICE RENDERER:
-it writes the rice's Hyprland rice to the state link the compositor sources.
-The strillix runtime is the shell surface, the bridge that feeds it, and the
-`strillix` component providers built on them; it is reached only through those
-providers, never through the `strillix` entry.
+The strillix runtime: the shell surface, the bridge that feeds it, and the
+`strillix` component providers built on them. The directory has no catalogue
+entry of its own; the runtime is reached only through those providers.
 
 ```
 modules/dendrites/strillix/
-├── default.nix        the catalogue entry: the rice renderer (below)
 ├── runtime.nix        the strillix runtime, system half: NixOS only; its
 │                      NixOS-only settings are gated on `strillix.runtime.nixos`
 ├── runtime-home.nix   the runtime's home half: a plain home module, the same
@@ -22,40 +19,7 @@ modules/dendrites/strillix/
 
 The runtime pair is plain modules with no `habit` key, so any lane that brings
 the runtime imports the same two paths and the host gets one of each
-(AGENTS.md). `default.nix` imports neither.
-
-## The rice renderer (`default.nix`)
-
-Selecting `strillix` gives a host the rice seams and the state link, and nothing
-that paints. `wayland.windowManager.hyprland.extraConfig` gets one line at
-`mkAfter`: `source = ~/.local/state/strillix/rice.conf`, plus the host's override
-file when it sets one. The renderer owns six options under `rice.hyprland`:
-`settings` and `conf` (the rice's, `hostConf` and `host` the host's), and the
-two read-only rendered files `file` and `hostFile`.
-
-Render order, fixed (AGENTS.md):
-
-```
-rice-hyprland.conf  =  rice hyprland.conf   (rice.hyprland.conf, binds and layout)
-                    +  toHyprconf settings  (rice.hyprland.settings, Nix, LAST)
-
-~/.local/state/strillix/rice.conf   ->  <root>/$STRILLIX_ROOT/declared/rice.conf  (the declared twin)
-                                    ->  the rendered file above       (the build's rice)
-```
-
-A stage repoints the state link without a rebuild: at the rice's own runtime
-`hyprland.conf`, or at the empty staging-owned file when the rice has none
-(`rice stage`, `rice mode declarative`, `strx reload`; CONTRACTS.md §4). The
-renderer's activation relinks the state link only when it is absent or already
-names the twin, so a staged link survives a rebuild. The reload
-(`hyprctl reload config-only`) runs when the twin's target changed and the link
-names it.
-
-Under `package = null` (the compositor lane's setting) the renderer runs no
-`hyprctl` itself on hosts where Home Manager has no Hyprland package; the
-compositor's own file watcher is then the only reload, and it is unverified on a
-retargeted symlink (the declarative arm of `strx reload` asks for the reload
-explicitly).
+(AGENTS.md).
 
 ## The strx component providers
 
@@ -178,8 +142,8 @@ stay the runtime's own. `runtime.nix` publishes the filled slots as
   after home-manager's file and systemd steps and after the QML deploy and both
   seeds (`strillixDeployQml`, `strillixSeedStage`, `strillixSeedRices` — the reload
   reads the runtime rices), which is what puts the reload between the seed
-  and the shell's restart. `strillixMigrateRoots` runs before every seed and
-  before `strillixRice`: it runs `strillix migrate` once, so `run/qml`,
+  and the shell's restart. `strillixMigrateRoots` runs before every seed: it
+  runs `strillix migrate` once, so `run/qml`,
   `run/elements` and Strillix's `state/` trees move from `aoide.root` into
   `strillix.root` before the deploy or any seed writes there (a dry run skips
   it). A path that cannot move is named, and activation goes on.
@@ -191,7 +155,7 @@ quickshell package and the one `strillix-quickshell` user service. What this lan
 holds is the surface — what gets painted, from which rice, deployed where. The
 runtime brings the shell with it by importing the shell lane's plain halves by
 path (`../quickshell/system.nix` from `runtime.nix`, `../quickshell/home.nix`
-from `runtime-home.nix`), so selecting `strillix` alone runs a shell, and a host
+from `runtime-home.nix`), so selecting a `strillix` provider alone runs a shell, and a host
 that selects both lanes gets the one module of each.
 
 Beyond those imports the two meet on one fact:
@@ -286,9 +250,10 @@ runtime from `runtime-home.nix` alone. It needs three things the NixOS host give
 - **`strillix.hostConfig`.** The host file path, e.g.
   `strillix.hostConfig = "${config.home.homeDirectory}/.config/strillix/host.nix";`.
   The assertion names it when it is unset.
-- **The rice and the slot providers.** `habit.rice.declared` names the rice. The
-  rice's home half names only the renderer, so the slot providers (`bar`, `dock`, ...)
-  are named by the host, as `habit.dendrites.<slot>.provider`.
+- **The rice and the slot providers.** `habit.rice.declared` names the rice. A
+  rice names its slot providers in its `system` half, which a standalone home
+  never reads, so the providers (`bar`, `dock`, ...) are named by the host, as
+  `habit.dendrites.<slot>.provider`.
 
 The home defaults `aoide.user` to `home.username` and the two roots to
 `home.homeDirectory` (`.aoide`, `.strillix`); a value the user sets wins. `strillix.enable`

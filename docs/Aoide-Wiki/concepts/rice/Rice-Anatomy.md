@@ -73,7 +73,7 @@ holds:
 
 | Subfolder/file | Holds |
 |---|---|
-| `rice.nix` | a body (`system`: the ten strillix providers and a `module` setting `strillix.theme.*` (palette + base16 + component tiers + geometry + fonts + wallpaper) and `strillix.layout.*`; `home`: the `strillix` renderer and `hyprland.conf`). **No** host options, no host capabilities — so one score replays at any venue (`CONTRACTS.md §5`, [[Rice-Vocabulary#Replay — any rice, any host]]). The wallpaper note is a path into the rice's own folder (barcarolle: `./wallpaper/barcarolle-desktop.jpg`), or no note (`null`), which bakes a solid from `palette.bg` (sonata, cadenza, nocturne). |
+| `rice.nix` | a body (`system`: the ten strillix providers and a `module` setting `strillix.theme.*` (palette + base16 + component tiers + geometry + fonts + wallpaper) and `strillix.layout.*`). **No** host options, no host capabilities — so one score replays at any venue (`CONTRACTS.md §5`, [[Rice-Vocabulary#Replay — any rice, any host]]). The wallpaper note is a path into the rice's own folder (barcarolle: `./wallpaper/barcarolle-desktop.jpg`), or no note (`null`), which bakes a solid from `palette.bg` (sonata, cadenza, nocturne). |
 | `theme.json` | the rice's resolved theme values — the [[theme]] schema: `palette`, `polarity`, `base16`, `bar`/`notif`/`window`, `geometry`. The baked-only tiers (`wallpaper`, `fonts`) live in `rice.nix` alone and have no twin here — a convention, not a gate: the schema never walks a document's top-level keys, so a stray copy would pass `rice lint` and ride the activation seed into the stage file unread. |
 | `palette/` | this rice's transpose keys — the palette variants `rice transpose <rice> <key>` swaps among |
 | `sounds/` | notification + system sounds (the chimes dimension) |

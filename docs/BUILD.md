@@ -211,10 +211,6 @@ and imports only the one the host performs.
       };
     };
   };
-  home = {
-    members = [ "strillix" ];
-    module = { rice.hyprland.conf = ./hyprland.conf; };
-  };
 }
 ```
 
@@ -227,13 +223,13 @@ standard (`rices/sonata/rice.nix`).
 
 **Host-agnostic rules (CONTRACTS.md §5):** a rice's `system.module` sets ONLY
 `strillix.theme` and `strillix.layout`, and its body selects the paint: the
-ten component providers and the `strillix` renderer. It NEVER selects host
-capabilities (monitors, hardware, services, people). Note values are literal
+ten component providers. It NEVER selects host capabilities (monitors,
+hardware, services, people). Note values are literal
 nix; a rice never reads `rice/` runtime paths. The `rices/**` tree is
 versioned score (not a runtime dir), so reading it does not violate
 `checks.rice-runtime-untracked`. `checks.rice-shape` asserts the body's shape,
-that each rice carries `rice.nix`, `theme.json` and `hyprland.conf`, that
-`hyprland.conf` holds no theme-owned key, that no stray `.nix` sits outside a
+that each rice carries `rice.nix` and `theme.json` and no `hyprland.conf`,
+that no stray `.nix` sits outside a
 rice's `rice.nix`/`_widgets/`, that no `../` path literal appears in a
 rice's `.nix` text, and that no file a rice runs spells a namespace, a
 shortcut or a variable it shares with the shell the old `aoide` way.

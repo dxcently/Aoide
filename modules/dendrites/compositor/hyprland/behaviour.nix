@@ -37,11 +37,8 @@
 #   500  mkBefore  the compositor look — theme values first
 #   1000 (default) THIS FILE           — behaviour
 #   1000 (default) screenshot dendrite — its own SUPER+S binds
-#   1500 mkAfter   the strillix renderer   — one `source` line, last
 # Plain (unordered) is deliberate: the theme block must land first so these
-# behaviour keys are never overwritten by it. The strillix renderer's line sources
-# the rice (`~/.local/state/strillix/rice.conf`) after everything else, so a rice's
-# binds and layout override the defaults above (strillix/AGENTS.md).
+# behaviour keys are never overwritten by it.
 #
 # Enabling this without the compositor is harmless: home-manager only writes
 # hyprland.conf when its own hyprland module is enabled, so the text below is

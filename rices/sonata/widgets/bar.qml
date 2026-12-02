@@ -175,7 +175,7 @@ import Quickshell.Networking
 // in P2; they resolve same-dir.
 // Deployed-tree relative path: this file lands at $out/qml/rices/sonata/
 // bar.qml, so two levels up ($out/qml/rices/ → $out/qml/) is the shell's
-// own qml/ root (the strillix lane's build walk, modules/dendrites/strillix/default.nix, fixes
+// own qml/ root (the strillix lane's build walk, modules/dendrites/strillix/runtime-home.nix, fixes
 // that depth by construction — see its own comment on the rices/ copy).
 import "../.."
 

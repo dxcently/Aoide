@@ -79,15 +79,11 @@ House rules — the repo's root `AGENTS.md`, with rules 1, 5, 6 and 7 in full:
      launcher, powermenu, notifications, wallpaper, dock, calendar, switcher,
      lock, greeter — and the provider that fills each), `strillix.enable` (the
      paint fact, set only by the strillix dendrite), and its own
-     `strillix.<name>.*`. The renderer (`strillix`,
-     `modules/dendrites/strillix/default.nix`) also reads `rice.*`, the options
-     a rice sets, and Home Manager's `wayland.windowManager.hyprland` state
-     (`enable`, `finalPackage`, `configType`, `importantPrefixes`,
-     `sourceFirst`). A rice body (CONTRACTS §5) is the one other selector of
-     paint: the body of the performed rice selects the ten component providers
-     and the `strillix` renderer, and the providers say WHO fills each slot
-     while `strillix.layout` says WHAT the paint is. Nothing else is selected by
-     a body. The list is enumerated and closed, never \"any `strillix.*`\"; a
+     `strillix.<name>.*`. A rice body (CONTRACTS §5) is the one other selector
+     of paint: the body of the performed rice selects the ten component
+     providers, and the providers say WHO fills each slot while
+     `strillix.layout` says WHAT the paint is. Nothing else is selected by a
+     body. The list is enumerated and closed, never \"any `strillix.*`\"; a
      new namespace needs the same explicit amendment each of these got. No
      module reads another module: cross-dendrite facts (`strillix.enable`,
      `strillix.quickshell.enable`, `strillix.stylix.enable`,

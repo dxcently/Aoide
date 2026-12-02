@@ -5,8 +5,8 @@
 # `composition.mkNixosModules`, as lib/strillix.nix does) over the fixture
 # rices in `tests/lock-greeter/rices/`, with the compositor and its hyprland
 # behaviour lane selected by the host. Each rice's body brings the paint (the
-# greeter, lock, powermenu and the rest of the ten strillix providers, and the strillix
-# renderer), so the host names none of them:
+# greeter, lock, powermenu and the rest of the ten strillix providers), so the
+# host names none of them:
 #
 #   face   declares `aubade`, which ships `widgets/greeter.qml`,
 #          `widgets/lockscreen.qml`, an uppercase helper type its greeter
@@ -51,8 +51,8 @@ let
   };
 
   # The rice hook over the fixture rices (lib/rices.nix). The three rices
-  # bring their own paint: each body selects the ten strillix providers and the
-  # strillix renderer, so the host names none of them.
+  # bring their own paint: each body selects the ten strillix providers, so the
+  # host names none of them.
   hook = rices.hook {
     registry = import ../modules;
   };

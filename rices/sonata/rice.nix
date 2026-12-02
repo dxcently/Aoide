@@ -153,10 +153,4 @@
         };
       };
   };
-  home = {
-    members = [ "strillix" ];
-    module = {
-      rice.hyprland.conf = ./hyprland.conf;
-    };
-  };
 }

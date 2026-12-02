@@ -327,11 +327,11 @@ let
   ) discoveredNames;
 
   # ── Every file a rice runs ──────────────────────────────────────────────────
-  # `<name>/<path>` of each `.qml`, `.js`, `.nix`, `.json` and `.conf` under a
-  # rice, its shelf included: what Quickshell, Hyprland and the module merge
-  # read of it, which `checks.rice-shape` scans for the names a rice shares
-  # with the shell (CONTRACTS.md §5). Nothing runs a rice's `.md` notes or a
-  # `design/` folder's files, so neither is listed.
+  # `<name>/<path>` of each `.qml`, `.js`, `.nix` and `.json` under a rice, its
+  # shelf included: what Quickshell and the module merge read of it, which
+  # `checks.rice-shape` scans for the names a rice shares with the shell
+  # (CONTRACTS.md §5). Nothing runs a rice's `.md` notes or a `design/` folder's
+  # files, so neither is listed.
   runFiles = lib.concatMap (
     name:
     walkRice {
@@ -343,7 +343,6 @@ let
         ".js"
         ".nix"
         ".json"
-        ".conf"
       ];
     }
   ) discoveredNames;

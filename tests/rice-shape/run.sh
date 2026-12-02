@@ -3,11 +3,10 @@
 # the flake's own `rice-shape` check). Each fixture rice must pass or fail as
 # named, and a failure must name the rice and the rule it broke.
 #
-#   theme-leak/  a hyprland.conf that sets a theme-owned key fails; a clean one passes.
+#   hyprland-conf/  a rice that still carries a hyprland.conf fails (rice shape v3).
 #   module-leak/  a rice module value outside lib.mkDefault fails, and so does a
 #                 write to any wayland.windowManager.hyprland.* key, even under
-#                 lib.mkDefault; a rice that wraps its values, and keeps
-#                 rice.hyprland beside them, passes.
+#                 lib.mkDefault; a rice that wraps its values passes.
 #
 #   wallpaper-name/  a declared picture under wallpaper/<rice>-desktop.<ext> passes;
 #                    any other name fails (the seed and `rice stage` must agree).
@@ -43,10 +42,8 @@ check() {
 }
 
 fail=0
-out=$(check theme-leak leaky)
-if [[ $out == *"theme-owned key"*"leaky"* ]]; then echo "ok    leaky: blur dotted key refused"; else echo "FAIL  leaky: $out"; fail=1; fi
-out=$(check theme-leak clean)
-if [[ $out == *"ok"* && $out != *FAILED* ]]; then echo "ok    clean: passes"; else echo "FAIL  clean: $out"; fail=1; fi
+out=$(check hyprland-conf kept)
+if [[ $out == *"a rice carries no hyprland.conf"*"kept"* ]]; then echo "ok    kept: a rice's hyprland.conf refused"; else echo "FAIL  kept: $out"; fail=1; fi
 
 out=$(check module-leak plain)
 if [[ $out == *"rice plain's system.module sets strillix.theme.polarity outside lib.mkDefault"* ]]; then echo "ok    plain: unwrapped value refused"; else echo "FAIL  plain: $out"; fail=1; fi
@@ -55,14 +52,14 @@ if [[ $out == *"rice settings's home.module writes wayland.windowManager.hyprlan
 out=$(check module-leak extra)
 if [[ $out == *"rice extra's home.module writes wayland.windowManager.hyprland.extraConfig"* ]]; then echo "ok    extra: base extraConfig write refused under mkDefault"; else echo "FAIL  extra: $out"; fail=1; fi
 out=$(check module-leak wrapped)
-if [[ $out == *"ok"* && $out != *FAILED* ]]; then echo "ok    wrapped: mkDefault values and rice.hyprland pass"; else echo "FAIL  wrapped: $out"; fail=1; fi
+if [[ $out == *"ok"* && $out != *FAILED* ]]; then echo "ok    wrapped: mkDefault values pass"; else echo "FAIL  wrapped: $out"; fail=1; fi
 out=$(check wallpaper-name named)
 if [[ $out == *"ok"* && $out != *FAILED* ]]; then echo "ok    named: wallpaper/<rice>-desktop picture passes"; else echo "FAIL  named: $out"; fail=1; fi
 out=$(check wallpaper-name stray)
 if [[ $out == *"sets strillix.theme.wallpaper to"*"dusk.jpg"*"wallpaper/stray-desktop"* ]]; then echo "ok    stray: other-named picture refused"; else echo "FAIL  stray: $out"; fail=1; fi
 out=$(check old-api stale)
 msg=$(grep -F "spells a name it shares with the shell the old way" <<<"$out" | tail -n 1)
-if [[ $msg == *"in: stale/_widgets/demo.nix stale/glass.conf stale/hyprland.conf stale/layers.conf stale/theme.json stale/widgets/bar.qml stale/widgets/launcher.qml stale/widgets/rig.js stale/widgets/wallpaper.qml" ]]; then echo "ok    stale: each old spelling refused, the note and the capture unread"; else echo "FAIL  stale: $out"; fail=1; fi
+if [[ $msg == *"in: stale/_widgets/demo.nix stale/theme.json stale/widgets/bar.qml stale/widgets/launcher.qml stale/widgets/rig.js stale/widgets/wallpaper.qml" ]]; then echo "ok    stale: each old spelling refused, the note and the capture unread"; else echo "FAIL  stale: $out"; fail=1; fi
 out=$(check old-api fresh)
 if [[ $out == *"ok"* && $out != *FAILED* ]]; then echo "ok    fresh: the strillix spellings pass"; else echo "FAIL  fresh: $out"; fail=1; fi
 exit $fail

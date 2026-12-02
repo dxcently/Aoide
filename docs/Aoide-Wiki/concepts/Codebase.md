@@ -125,12 +125,12 @@ discipline, written to throw legibly at eval time on a violation:
   bearing structurally. This boundary is about runtime dirs only; committed
   `rices/**` is versioned score and is legitimately read at eval.
 - **`rice-shape`** — the assertions on the committed rices: each `rice.nix`
-  is a body of the aggregation shape, every rice carries `rice.nix`,
-  `theme.json` and `hyprland.conf`, `hyprland.conf` holds no theme-owned key,
-  no stray `.nix` sits outside a rice's `rice.nix`/`_widgets/`, no `../` path
-  literal appears in a rice's `.nix` text (the host-agnostic rice discipline),
-  and no file a rice runs spells a namespace, a shortcut or a variable it
-  shares with the shell the old `aoide` way (`CONTRACTS.md §5`).
+  is a body of the aggregation shape, every rice carries `rice.nix` and
+  `theme.json` and no `hyprland.conf`, no stray `.nix` sits outside a rice's
+  `rice.nix`/`_widgets/`, no `../` path literal appears in a rice's `.nix`
+  text (the host-agnostic rice discipline), and no file a rice runs spells a
+  namespace, a shortcut or a variable it shares with the shell the old
+  `aoide` way (`CONTRACTS.md §5`).
 
 Alongside these, `flake.nix` auto-generates a `pkg-<name>` check per discovered
 package (from `lib/pkgs.nix`) so every package builds under `nix flake check`.

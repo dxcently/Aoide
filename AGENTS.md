@@ -66,7 +66,7 @@ table describes the tree as it is.
 | `aoide.enable`, `aoide.root`, `aoide.checkout`, `aoide.user`, `aoide.sessionTarget`, `aoide.auditLog`, `aoide.terminal` | Aoide (core) | `pkgs/aoide/module/options.nix` | Core units (`pkgs/aoide/module`) and core dendrites (`dendrites/aoided.nix`, `dendrites/aoide-secrets.nix`, `dendrites/melete*.nix`, `dendrites/mneme.nix`, `dendrites/tailscale.nix`). The strillix dendrite reads `aoide.root`, `aoide.user`, `aoide.checkout` and `aoide.enable` (`dendrites/strillix/shellbridge.nix` gates `AOIDE_CORE_BIN` on it; `dendrites/strillix/runtime.nix` gates `AOIDE_CORE_BIN` on it in the focus wrapper). The standalone home half, `dendrites/strillix/runtime-home.nix`, reads `aoide.enable`, `aoide.root`, `aoide.user` and `aoide.checkout` (and sets `aoide.user` and `aoide.root` from its own identity when the user has not). `dendrites/quickshell/home.nix` and `dendrites/wallpaper/skwd-wall.nix` read `aoide.root`; `nucleus/options.nix` reads `aoide.user` and `aoide.checkout`. |
 | `aoide.<name>.*` (`a2a`, `usage`, `mail`, `mneme`, `melete`, `mcp`, `tailscale`, `secrets`, `config`) | Aoide (core) | that dendrite's file | that dendrite |
 | `habit.rice.declared`, `habit.rice.available` (the selection seam) | habit, through the rices hook | `lib/rices.nix` | `lib/rices.nix` |
-| `strillix.enable` (a fact, set by the strillix dendrite), `strillix.root` (`$STRILLIX_ROOT`, default `~/.strillix`), `strillix.hostConfig` | Strillix | `modules/nucleus/options.nix` | `strillix.enable`: `dendrites/dunst.nix`, `dendrites/quickshell/system.nix`, `dendrites/strillix/shellbridge.nix`, `nucleus/assertions.nix`. `strillix.root`: `dendrites/kitty.nix`, `dendrites/quickshell/home.nix`, `dendrites/wallpaper/skwd-wall.nix`, and the strillix dendrite (`dendrites/strillix/default.nix`, `lock.nix`, `runtime.nix`, `runtime-home.nix`, `shellbridge.nix`). `strillix.hostConfig`: `dendrites/strillix/runtime.nix`, `dendrites/strillix/runtime-home.nix`, `dendrites/strillix/shellbridge.nix`. |
+| `strillix.enable` (a fact, set by the strillix dendrite), `strillix.root` (`$STRILLIX_ROOT`, default `~/.strillix`), `strillix.hostConfig` | Strillix | `modules/nucleus/options.nix` | `strillix.enable`: `dendrites/dunst.nix`, `dendrites/quickshell/system.nix`, `dendrites/strillix/shellbridge.nix`, `nucleus/assertions.nix`. `strillix.root`: `dendrites/kitty.nix`, `dendrites/quickshell/home.nix`, `dendrites/wallpaper/skwd-wall.nix`, and the strillix dendrite (`lock.nix`, `runtime.nix`, `runtime-home.nix`, `shellbridge.nix`). `strillix.hostConfig`: `dendrites/strillix/runtime.nix`, `dendrites/strillix/runtime-home.nix`, `dendrites/strillix/shellbridge.nix`. |
 | `strillix.runtime.nixos` (readOnly, internal) | Strillix: one definition per level, never a host's. NixOS: the nucleus module sets it from the `strillix.enable` fact (`lib/strillix.nix`). Standalone home: `standaloneNucleus` sets `false` (`lib/strillix.nix`). | `modules/nucleus/options.nix` | `dendrites/strillix/runtime-home.nix`; `lib/strillix.nix` forwards it to Home Manager on NixOS. |
 | `strillix.rice`, `strillix.rices.builtIn`, `strillix.rices.greeter` | Strillix (set by the constructor from `habit.rice.*`) | `modules/nucleus/options.nix` | `strillix.rice`: `dendrites/greeter.nix`, `dendrites/strillix/runtime.nix`, `nucleus/assertions.nix`. `strillix.rices.builtIn`: `dendrites/strillix/runtime.nix`, `nucleus/assertions.nix`. `strillix.rices.greeter`: `dendrites/greeter.nix`. |
 | `strillix.theme.*`, `strillix.layout.*`, `strillix.surfaces`, `strillix.components.*` | Strillix | `modules/nucleus/options.nix` | `strillix.theme`: `dendrites/compositor/hyprland/default.nix`, `dendrites/greeter.nix`, `dendrites/quickshell/home.nix`, `dendrites/stylix.nix`, `dendrites/strillix/runtime-home.nix`. `strillix.layout`: `dendrites/compositor/hyprland/default.nix`, `dendrites/strillix/runtime.nix`. `strillix.surfaces`: `dendrites/stylix.nix`. `strillix.components`: `dendrites/strillix/runtime.nix`. |
@@ -154,14 +154,11 @@ ShellBridge.qml  (one table: cmd -> socket)
    `strillix.components` (the component slots — bar, launcher, powermenu,
    notifications, wallpaper, dock, calendar, switcher, lock, greeter — and the
    provider that fills each), `strillix.enable` (the paint fact, set only by the
-   strillix dendrite), and its own `strillix.<name>.*`. The renderer
-   (`strillix`, `modules/dendrites/strillix/default.nix`) also reads `rice.*`,
-   the options a rice sets, and Home Manager's `wayland.windowManager.hyprland`
-   state (`enable`, `finalPackage`, `configType`, `importantPrefixes`,
-   `sourceFirst`). A rice body (CONTRACTS §5) is the one other selector of
-   paint: the body of the performed rice selects the ten component providers and
-   the `strillix` renderer, and the providers say WHO fills each slot while
-   `strillix.layout` says WHAT the paint is. Nothing else is selected by a body.
+   strillix dendrite), and its own `strillix.<name>.*`. A rice body (CONTRACTS
+   §5) is the one other selector of paint: the body of the performed rice
+   selects the ten component providers, and the providers say WHO fills each
+   slot while `strillix.layout` says WHAT the paint is. Nothing else is selected
+   by a body.
    The list is enumerated and closed, never "any `strillix.*`"; a new namespace
    needs the same explicit amendment each of these got. No module reads another
    module: cross-dendrite facts (`strillix.enable`,
