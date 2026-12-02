@@ -153,7 +153,7 @@ Item {
             var list = []
             for (var j = 0; j < tops.length; j++) {
                 var t = tops[j]
-                if ((t.workspace ? t.workspace.id : -1) !== w.id) continue
+                if (t.workspace !== w) continue
                 var c = Kit.className(t)
                 var fh = t.lastIpcObject && t.lastIpcObject.focusHistoryID !== undefined ? t.lastIpcObject.focusHistoryID : 999
                 var se = root.sessByAddr[root.bare(t.address)]

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### barcarolle's scratchpad drawers list only their own windows
+
+- Each scratchpad drawer in barcarolle's bar lists only the windows on its own special workspace. Hyprland 0.57 sends a workspace id over IPC only for a numbered workspace, and Quickshell 9b0f339 gives every other workspace the id -1, so the bar, which matched a window to its workspace by id, listed every scratchpad window in every drawer. It matches the workspace object now, which Quickshell resolves by name.
+
 ### A rice carries no Hyprland file
 
 - Hyprland 0.57 reads its config as Lua, so the rice's hyprlang seam is gone: the `strillix` renderer dendrite and its `rice.hyprland` options (`conf`, `settings`, `host`, `hostConf`), the `source` line it added to `hyprland.conf`, the `~/.local/state/strillix/rice.conf` link a stage repointed at a staged rice's file, and the staging engine's empty stand-in for a rice with none. A rice's binds, layout and animations are the host's (`dendrites/compositor/hyprland`); its gaps, rounding, borders, blur and colours stay the theme's. Every shipped rice's `hyprland.conf` held comments only.

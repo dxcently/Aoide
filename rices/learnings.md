@@ -239,3 +239,14 @@ in git; `git log --follow -- rices/default/` finds it.
   the reload unit overrode its `STRILLIX_TEMPLATES` with an old template
   tree). Nothing on screen says the reload failed, and a stage that fails
   still fails when its row is clicked.
+
+## A window's workspace is the object, not its id (barcarolle's drawers, 2026-12-01)
+
+- **Match a toplevel to its workspace by the workspace itself.** Hyprland
+  0.57 sends an `id` over IPC only for a numbered workspace, and Quickshell
+  (9b0f339) gives every other workspace, each special one included, the
+  id -1. The bar matched windows to workspaces by id, so every scratchpad
+  drawer listed every scratchpad window. Quickshell resolves a toplevel's
+  workspace by name to the same object `Hyprland.workspaces` holds, so
+  `t.workspace !== w` picks the right one. `w.id < 0` still tells a drawer
+  from a numbered row, but every drawer has the same id.
