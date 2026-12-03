@@ -88,7 +88,8 @@ stay the runtime's own. `runtime.nix` publishes the filled slots as
   and seed beside it, which is what makes every manifest record resolve to a
   directory that exists on the host. Selecting the lane is the switch; it sets
   `strillix.enable` `true`.
-  `runtime.nix` also sets the desktop's two providers that core runs.
+  The runtime's home half, `runtime-home.nix`, sets the desktop's two
+  providers that core runs.
   `AOIDE_DIALOG_CMD` is set on the user manager's environment to a wrapper
   that puts quickshell on `PATH` and runs `strillix` with the argv it is
   given; `AOIDE_FOCUS_CMD` is a home session variable set to a wrapper that
