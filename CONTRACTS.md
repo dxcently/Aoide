@@ -266,7 +266,7 @@ system. Rides `/stage/theme.json` for live application: `strx rice
 stage` live-applies this tier (plus `window.border`/`borderInactive`) via
 best-effort, guarded `hyprctl` calls (a config reload, then keywords) — see
 §4's staged-geometry paragraph — in addition to baking the value at build time into
-`hyprland.conf`. The option set is the rice's AND the host's: a host may set
+`hyprland.lua`. The option set is the rice's AND the host's: a host may set
 any field (a host-wide `blurEnabled = false`, a `terminalOpacity` for one
 rice), and the value the option resolves to is what the baked files carry and
 what the declared twin and `/declared/venue.json` (§4) publish, so a
@@ -287,16 +287,17 @@ Border *colours* (`window.border` / `window.borderInactive`, component tier
 above) already map to `col.active_border` / `col.inactive_border` and are
 unaffected by this tier. `blurEnabled` also switches hyprglass (the
 liquid-glass plugin the compositor lane loads), on BOTH fan-outs: the baked
-`hyprland.conf` takes the plugin block's two enable keys
-(`plugin:hyprglass:enabled` and `plugin:hyprglass:layers:enabled`) from this
-same field, and a live stage sends them as keywords. So a rice with blur off
+`hyprland.lua` takes hyprglass's two enable keys (`enabled` and
+`layers.enabled` in its `hg.config` call; `plugin:hyprglass:enabled` and
+`plugin:hyprglass:layers:enabled` by option name) from this same field, and a
+live stage sends them as keywords. So a rice with blur off
 reads glassless whether it booted or was staged, and one with blur on gets it
 back on either path.
 
 A live stage resets, then overlays: `strx rice stage` (and every other
 writer that applies a rice to the compositor, `rice mode stage`/`declarative`,
 `rice back` and `strx reload`) first runs `hyprctl reload config-only`, which
-re-reads the host's baked `hyprland.conf`, then sends keywords only for the
+re-reads the host's baked `hyprland.lua`, then sends keywords only for the
 fields the rice has an opinion about. So a field with no opinion shows the
 HOST's baked value, whatever the previous rice or an out-of-band
 `hyprctl keyword` left, and no baked value is copied into cargo. On a host
@@ -7786,7 +7787,7 @@ lane, never also by the body it toggles: two registrations of one name
 collide. A slot's catalog entry in `slots.md` documents which
 anchor kind hosts it — a slot that roots a `PanelWindow` also documents its
 WlrLayershell namespace there, since the compositor lane's glass
-layerrules match on it; that contract travels with the slot.
+layer rules match on it; that contract travels with the slot.
 
 **Additive (2026-08-14) — helper files:** a widget needing its own helper
 components (e.g. the bar's `WorkspaceRow.qml`) drops them alongside it under
@@ -7873,7 +7874,7 @@ stage` hot-syncs one rice's entry live, no rebuild
 (`sync_rice_registry`, `pkgs/aoide/crates/strillix-rice/src/widgets.rs`), mirroring
 `sync_rice_widgets`'s existing `manifest.json` hot-sync. The compositor
 look (`modules/dendrites/compositor/hyprland/default.nix`) reads `strillix.layout.widgets`
-(the nix option, active rice only) to generate one layerrule pair per
+(the nix option, active rice only) to generate one layer rule per
 `kind = "surface"` entry — filtered to `surface` first, since a `dock` entry
 has no layer surface of its own and must never generate a namespace/glass
 rule.

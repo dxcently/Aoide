@@ -38,22 +38,22 @@ make it stick. The rebuild itself is the **user-gated** step — see
 Keybinds are host-invariant behaviour, so they live in
 `modules/dendrites/compositor/hyprland/behaviour.nix`, not the compositor's
 look (which owns only
-theme-derived appearance — gaps, borders, layerrules). `SUPER` is the
+theme-derived appearance — gaps, borders, layer rules). `SUPER` is the
 modifier.
 
 | Keybind | Action |
 |---|---|
-| `SUPER + SPACE` | Toggle the launcher — a Hyprland global shortcut (`global, strillix:launcher`) reaching the QML surface directly; no CLI command. |
-| `SUPER + W` | Open the wallpaper picker (`global, strillix:wallpaper`): the launcher's own Desktop Pictures when the rice's launcher has one (`openPictures()`), else the plain wallpaper picker; picking a wallpaper shells `strx wallpaper set <path>`. |
-| `SUPER + G` | Toggle the gadget dock (`global, strillix:dock`) — see [[Gadget-Dock]]. |
-| `SUPER + C` | Toggle clipboard history — opens the launcher on its clipboard chapter (`global, strillix:clipboard`). |
-| `SUPER + ESCAPE` | Lock the screen — `exec, strx lock`: the shell's lock host in the staged rice's face when the rice dresses `lockscreen`, else hyprlock. |
+| `SUPER + SPACE` | Toggle the launcher — a Hyprland global shortcut (`hl.dsp.global("strillix:launcher")`) reaching the QML surface directly; no CLI command. |
+| `SUPER + W` | Open the wallpaper picker (`hl.dsp.global("strillix:wallpaper")`): the launcher's own Desktop Pictures when the rice's launcher has one (`openPictures()`), else the plain wallpaper picker; picking a wallpaper shells `strx wallpaper set <path>`. |
+| `SUPER + G` | Toggle the gadget dock (`hl.dsp.global("strillix:dock")`) — see [[Gadget-Dock]]. |
+| `SUPER + C` | Toggle clipboard history — opens the launcher on its clipboard chapter (`hl.dsp.global("strillix:clipboard")`). |
+| `SUPER + ESCAPE` | Lock the screen — `hl.dsp.exec_cmd("strillix lock")`: the shell's lock host in the staged rice's face when the rice dresses `lockscreen`, else hyprlock. |
 | `SUPER SHIFT + P` | Bound to `strx rice preview` in `modules/dendrites/compositor/hyprland/behaviour.nix` — a retired command, so the keybind is a no-op until repointed to `rice stage` (report only, not repointed). |
 | `SUPER SHIFT + A` | Bound to `strx rice adopt` in `modules/dendrites/compositor/hyprland/behaviour.nix` — a retired command, so the keybind is a no-op until repointed to `rice declare` (a stub — `implemented: false`; report only, not repointed). |
 | `SUPER + RETURN` | Open a terminal (kitty). |
 | `SUPER + Q` | Close the active window. |
 | `SUPER + V` / `SUPER + F` | Toggle floating / fullscreen. |
-| `SUPER + arrows` (or `H/J/K/L`) | Move focus — full parity between arrows and the vim set (lock moved off `L` to `ESCAPE`, freeing it for `movefocus, r`). |
+| `SUPER + arrows` (or `H/J/K/L`) | Move focus — full parity between arrows and the vim set (lock moved off `L` to `ESCAPE`, freeing it for focus right). |
 | `SUPER SHIFT + arrows` (or `H/J/K/L`) | Move the window — same full parity. |
 | `SUPER ALT + arrows` (or `H/J/K`) | Resize the window (repeats while held) — `L` is unbound here; ALT+right is arrow-only. |
 | `SUPER + 1–0` | Switch to workspace 1–10. |
@@ -64,9 +64,8 @@ modifier.
 | `SUPER + leftdrag` / `rightdrag` | Move / resize window with the mouse. |
 
 > Launcher/dock/wallpaper/clipboard route entirely through Hyprland global
-> shortcuts consumed by QML — no CLI command, no inbound socket. Lock is the one
-> holdout still exec'ing a CLI form (`aoide shell lock`) that resolves to
-> nothing in the command registry.
+> shortcuts consumed by QML — no CLI command, no inbound socket. Lock execs
+> `strillix lock`, the same command the `lock` alias runs.
 
 ### Bar cell interactions
 

@@ -24,7 +24,7 @@ modules/dendrites/compositor/
   hyprland` config, `package = null` so the binary is installed once, and
   `hyprland` as the display manager's default session, since the package also
   registers a uwsm session this lane does not enable), applies
-  compositor-side theme (gaps/radius/borders/blur, the `strillix-*` layerrules,
+  compositor-side theme (gaps/radius/borders/blur, the `strillix-*` layer rules,
   hyprglass, kitty rounding) at build time, and exposes the Hyprland IPC
   socket for shellbridge to consume. Selecting it is the switch; it sets no fact.
   The hyprglass block's two enable keys are the rice's own
@@ -53,7 +53,7 @@ modules/dendrites/compositor/
 Exactly the dress (`strillix.theme` — palette and component tiers, plus the
 override tier through `lib/theme.nix`'s `resolve`), the structure
 (`strillix.layout` — declared widget/surface types drive the generated
-layerrules), the identity scalar `aoide.user`, and its own fact. Nothing else,
+layer rules), and its own `strillix.hyprland.*` options. Nothing else,
 from no other module (root `AGENTS.md` house rule 5). The venue recolour is a
 read: `resolve` rewrites colours equal to an overridden anchor's authored value
 in one pass, with no option-system recursion, so a host with a venue set stages
@@ -66,7 +66,10 @@ aggregation that wants the desktop selects both. A host with no compositor
 keeps both bodies in the tree (the aggregate imports every `body`) and both
 guards false; a host assembled by the constructor imports only the lanes it
 selected. Enabling the behaviour without the look is harmless: home-manager
-only writes `hyprland.conf` when its own hyprland module is enabled.
+only writes `hyprland.lua` when its own hyprland module is enabled.
 
-`hyprland.conf` has two writers, in order: the look (mkBefore, 500), then the
-behaviour and screenshot binds (1000).
+The look, the behaviour and the screenshot binds all write home-manager's
+`wayland.windowManager.hyprland.settings`, which merge by key; lists, such as
+`bind`, concatenate in module order, so no writer orders against another as
+long as no two bind the same key combo. The one raw-Lua `extraConfig` block is
+the look's hyprglass config.

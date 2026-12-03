@@ -19,7 +19,7 @@ Every slot below is hosted by one of three anchors:
   exposes the live instance as `.item` for the host to call directly (e.g.
   the bar's clef calling `.toggle()`). A slot that roots a `PanelWindow`
   documents its namespace here — that contract (which layer, what
-  identifies it to the compositor lane's layerrules) travels with the slot,
+  identifies it to the compositor lane's layer rules) travels with the slot,
   same as extras/fallback.
 - **The session-lock host** (`LockHost.qml`) — a `Scope` holding the shell's
   one `WlSessionLock` and one `PamContext`. Per screen it creates a
@@ -212,8 +212,8 @@ declared surface only when its component is selected.
 | `launcher` | `strillix-launcher` | Overlay |
 | `switcher` | `strillix-switcher` | Overlay |
 
-The compositor lane's glass layerrules (`modules/dendrites/compositor/hyprland/default.nix`)
-match on these namespaces (`layerrule blur` + hyprglass) — the namespace
+The compositor lane's glass layer rules (`modules/dendrites/compositor/hyprland/default.nix`)
+match on these namespaces (a `blur` layer rule + hyprglass) — the namespace
 string is part of the slot's documented contract, not an implementation
 detail a rice widget is free to rename.
 

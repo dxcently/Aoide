@@ -63,7 +63,7 @@ build's copy, or the build does not ship it), its `nixChanged` (`rice.nix` is
 among those), and the top-level `nextRebuild` (the host file's rice, when that
 is not the declared one).
 
-Staging is the sketch — a live compositor call, no rebuild; `habit.rice.declared` selecting a rice and rebuilding is the truth — it bakes `hyprland.conf` (geometry, borders), themes every nix-manageable app via [[Stylix]], assembles and deploys the rice's widgets, and sets the host's boot default. GTK/Qt surfaces require app restarts and are declare-only, accepted by design.
+Staging is the sketch — a live compositor call, no rebuild; `habit.rice.declared` selecting a rice and rebuilding is the truth — it bakes `hyprland.lua` (geometry, borders), themes every nix-manageable app via [[Stylix]], assembles and deploys the rice's widgets, and sets the host's boot default. GTK/Qt surfaces require app restarts and are declare-only, accepted by design.
 
 ## Composing a rice
 
@@ -355,7 +355,7 @@ blur: `plugin:hyprglass:enabled` and `plugin:hyprglass:layers:enabled` are
 live keywords, so a rice with blur off (cadenza) turns the glass off without
 unloading the plugin, and a rice with blur on turns it back on. The BAKE takes
 the same two keys from the same field, so the compositor lane's
-`hyprland.conf` reads glassless for cadenza too — booted and staged agree. A rice with
+`hyprland.lua` reads glassless for cadenza too — booted and staged agree. A rice with
 no `blurEnabled` opinion sends neither: the `hyprctl reload config-only` every
 live stage runs first has already put the host's glass back, so a no-opinion
 rice staged after cadenza gets its glass back.

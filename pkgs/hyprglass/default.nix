@@ -2,9 +2,9 @@
 #
 # https://github.com/hyprnux/hyprglass — layered glass effects (gaussian
 # blur, edge refraction, fresnel glow, adaptive brightness) on translucent
-# windows AND layer surfaces. Aoide points it at the quickshell surfaces
-# (strillix-bar / strillix-dock namespaces) from the compositor lane: the "gloss"
-# layer of the rice's Aero glass, on top of Hyprland's own blur.
+# windows AND layer surfaces. The compositor lane points it at the quickshell
+# surfaces in its glass namespaces: the "gloss" layer of the rice's Aero glass,
+# in place of Hyprland's own blur.
 #
 # Version discipline: a Hyprland plugin is ABI-locked to the compositor
 # commit it was built against. mkHyprlandPlugin does not pin that pairing —

@@ -6,8 +6,8 @@
 // thumbnails, and on pick switches the LIVE wallpaper. Trigger is a Hyprland
 // GLOBAL shortcut (strillix:wallpaper) registered in-process — the compositor
 // binds a combo to it (modules/dendrites/compositor/hyprland/behaviour.nix:
-// `bind = SUPER, W, global, strillix:wallpaper`). Escape / a scrim click / a pick
-// dismisses it.
+// SUPER+W, `hl.dsp.global("strillix:wallpaper")`). Escape / a scrim click / a
+// pick dismisses it.
 //
 // The rice's picker comes first: when the launcher exposes `openPictures()`
 // (a launcher with its own Desktop Pictures window, shell.qml's

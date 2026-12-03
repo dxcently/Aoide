@@ -139,7 +139,7 @@ let
   # `strillix.theme.override` recolour the Stylix and compositor fan-outs get
   # (CONTRACTS.md §1, override tier), through the same `lib/theme.nix`, and
   # the geometry the host resolves (`strillix.theme.geometry`, which
-  # `hyprland.conf` and the kitty fragment already bake) laid over the rice's
+  # `hyprland.lua` and the kitty fragment already bake) laid over the rice's
   # own, so the twin equals the bake. Not a second rule: `stagePatch` is
   # `resolve`'s two passes against the file's own shape. Identity when the
   # host sets no override and no geometry beyond the rice's own, so a host

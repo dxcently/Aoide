@@ -5,11 +5,10 @@
 # this file, and behaviour.nix beside it owns the other half of Hyprland's
 # config.
 #
-# Wires Hyprland as the NixOS Wayland compositor and applies compositor-side
-# theme live via hyprctl. Theme values (gaps, radius, borders, blur)
-# are baked into the Hyprland config at build time so they take effect on
-# session start; the theme engine (crates/strillix-rice) can re-dispatch
-# them live via hyprctl during a rehearsal (preview) pass.
+# Wires Hyprland as the NixOS Wayland compositor and bakes the compositor-side
+# theme (gaps, radius, borders, blur) into hyprland.lua at build time, so it
+# takes effect on session start; the theme engine (crates/strillix-rice) can
+# re-dispatch it live via hyprctl during a rehearsal (preview) pass.
 #
 # Scope: LOOK + session plumbing only. Everything host-invariant — keybinds,
 # input devices, tiling layout, misc, behavioural window rules — lives in
@@ -74,183 +73,97 @@ let
   blurPasses = if geo.blurPasses != null then geo.blurPasses else 3;
   blurSize = if geo.blurSize != null then geo.blurSize else 8;
 
-  # ── Declared widget-type registry → compositor layerrules (v1) ───────────
+  # ── Declared widget-type registry → compositor layer rules (v1) ──────────
   # strillix.layout.widgets (nucleus/options.nix, Phase 1) is the registry a
   # rice uses to declare a brand-new surface-kind widget TYPE. It is empty
   # for every rice until Phase 3/4/6 land (Sonata, the only committed rice
-  # today, declares nothing) — mapAttrsToList over {} yields [ ], so every
-  # derived value below is [ ] / "" in practice right now: a structural
+  # today, declares nothing) — mapAttrsToList over {} yields [ ], so the
+  # widget terms below add nothing in practice right now: a structural
   # no-op, not an accident of which rice happens to be active.
   #
   # Each entry's namespace is its declared `namespace` field, or else
   # "strillix-<slot>" from the attribute key (the option doc's contract — a
   # plain nix default can't see its own key, so the consumer derives it).
-  # The layerrule idiom matches the strillix-dock/launcher/powermenu/calendar
-  # rules above exactly: blur on + ignore_alpha when blurred, blur off
-  # (pinned, same as strillix-calendar) when not — never an unmatched
-  # namespace left to a future blanket rule's mercy.
+  # The rule idiom matches the strillix-dock/launcher/powermenu/calendar
+  # rules below exactly: glass (blur + ignore_alpha + hyprglass) when
+  # blurred, blur off (pinned, same as strillix-calendar) when not — never an
+  # unmatched namespace left to a future blanket rule's mercy.
   #
   # NOTE on `layer` (overlay/top): checked against the built Hyprland
   # source (src/desktop/rule/layerRule/LayerRule.cpp) —
   # Desktop::Rule::CLayerRule::matches switches solely on
-  # RULE_PROP_NAMESPACE; there is no per-layer match criterion `layerrule`
+  # RULE_PROP_NAMESPACE; there is no per-layer match criterion a layer rule
   # can target. `layer` therefore has no effect on THIS file's generation;
   # it's the QML runtime's WlrLayershell.layer choice (Phase 4), not
   # this file's business.
   # Filter to kind == "surface" first: a `dock` entry has no layer surface
   # of its own (it mounts as an Item inside strillix-dock's PanelWindow), so
-  # it must never generate a layerrule/hyprglass namespace here.
+  # it must never generate a layer rule or hyprglass namespace here.
   declaredWidgets = lib.mapAttrsToList (slot: w: {
     namespace = if w.namespace != null then w.namespace else "strillix-${slot}";
     inherit (w) blur;
   }) (lib.filterAttrs (_: w: w.kind == "surface") arr.widgets);
 
-  widgetLayerRules = lib.concatMapStrings (
-    e:
-    if e.blur then
-      ''
-        layerrule = blur on, match:namespace ${e.namespace}
-        layerrule = ignore_alpha 0.05, match:namespace ${e.namespace}
-      ''
-    else
-      "layerrule = blur off, match:namespace ${e.namespace}\n"
-  ) declaredWidgets;
+  # The glass namespaces: one list for hyprglass and for the blur rules
+  # below. The lane's fixed set, not a per-rice choice: the center-left dock
+  # (strillix-dock) IS glassed (its panels are mostly opaque marble — only
+  # the TERMINALS temple is translucent, so the glass frosts THROUGH it while
+  # the opaque Conductor/Meters/Power panels hide it); the summoned launcher
+  # pane (strillix-launcher) rides the same glass (it is a Pantheon pane
+  # too), frosting over whatever window it covers; the Exodos powermenu
+  # (strillix-powermenu, AoideExodos.qml) takes the same summoned-overlay
+  # recipe: its full-screen ink scrim and translucent steles frost over the
+  # desktop behind. The bar (strillix-bar) is never glassed (opaque marble)
+  # and the wallpaper is never blurred. A declared widget joins only when it
+  # asks for blur; an unblurred one stays deliberately absent, same reasoning
+  # as strillix-calendar below.
+  glassNamespaces = [
+    "strillix-dock"
+    "strillix-launcher"
+    "strillix-powermenu"
+  ]
+  ++ map (e: e.namespace) (lib.filter (e: e.blur) declaredWidgets);
 
-  # Same glass-namespace idiom as strillix-dock/launcher/powermenu: only
-  # blurred widgets join the hyprglass namespace list (an unblurred entry
-  # stays deliberately absent, same reasoning as strillix-calendar above).
-  widgetGlassNamespaces = lib.concatStringsSep ", " (
-    map (e: e.namespace) (lib.filter (e: e.blur) declaredWidgets)
-  );
-
-  # ── Hyprland config fragment — notes baked in at build time ──────────────
-  # The theme emitter (crates/strillix-rice) re-runs hyprctl keyword dispatch
-  # during rehearsal to live-patch these values without a rebuild.
-  hyprNoteConfig = ''
-    # ── Aoide notes — compositor lane ───────────────────────────────────
-    # Generated from strillix.theme at build time; live-patched by the theme
-    # emitter during rice preview (hyprctl keyword).
-
-    general {
-        gaps_out = ${toString gapOuter}
-        gaps_in  = ${toString gapInner}
-        border_size = ${toString borderWidth}
-        col.active_border   = rgb(${lib.removePrefix "#" windowBorder})
-        col.inactive_border = rgb(${lib.removePrefix "#" windowBorderInactive})
-    }
-
-    decoration {
-        rounding = ${toString rounding}
-
-        blur {
-            enabled = ${if blurEnabled then "true" else "false"}
-            size    = ${toString blurSize}
-            passes  = ${toString blurPasses}
-        }
-    }
-
-    # Glass for the quickshell surfaces — the lane's fixed namespace set,
-    # not a per-rice choice: the bar (strillix-bar) is never glassed (opaque
-    # marble), the center-left dock (strillix-dock) layer IS blurred/glassed
-    # (its panels are mostly opaque marble — only the TERMINALS temple is
-    # translucent, so the blur + hyprglass
-    # frost THROUGH it while the opaque Conductor/Meters/Power panels hide it),
-    # the launcher stays frosted glass, and the wallpaper is never blurred.
-    # blur_popups frosts the bar's popouts. ignore_alpha keeps transparent
-    # regions from rendering as a grey blur stripe.
-    # strillix-launcher: the summoned launcher pane rides the same frosted glass as
-    # the dock (it is a Pantheon pane too). Blur + ignore_alpha so its cream
-    # glass frosts over whatever window it covers and its transparent scrim/edges
-    # don't render as a grey blur stripe.
-    # strillix-powermenu: the Exodos powermenu (AoideExodos.qml) — the same
-    # summoned-overlay glass recipe as the launcher: its full-screen ink scrim
-    # and translucent steles frost over the desktop behind.
-    layerrule = blur on, match:namespace strillix-dock
-    layerrule = blur on, match:namespace strillix-launcher
-    layerrule = blur on, match:namespace strillix-powermenu
-    layerrule = ignore_alpha 0.05, match:namespace strillix-dock
-    layerrule = ignore_alpha 0.05, match:namespace strillix-launcher
-    layerrule = ignore_alpha 0.05, match:namespace strillix-powermenu
-    # blur_popups extends the glass to the bar's PopupWindow children (the
-    # gadget popouts) — same 0.5x snake_case rework spelling as ignore_alpha.
-    layerrule = blur_popups on, match:namespace strillix-bar
-    layerrule = ignore_alpha 0.05, match:namespace strillix-bar
-    # strillix-calendar: the calendar popout rides its OWN layer surface
-    # (SteleLayerPopout — not an xdg_popup of strillix-bar) precisely so
-    # blur_popups above cannot reach it: its papyrus sheet keeps an opaque
-    # marble frame but cuts a transparent window over the day grid, and that
-    # window must show the desktop CRISPLY (the User, 2026-08-13: "no blur").
-    # An unmatched layer namespace gets no blur by default — this rule pins
-    # the exclusion EXPLICITLY so a future blanket layer rule can't silently
-    # frost it. Deliberately absent from the hyprglass namespaces below for
-    # the same reason.
-    layerrule = blur off, match:namespace strillix-calendar
-
-    # strillix.layout.widgets (declared widget-type registry, v1): one
-    # layerrule pair (or a pinned blur-off) per registered slot, same idiom
-    # as the strillix-* rules above. Empty today for every rice — expands only
-    # once a rice's rice.nix actually populates .widgets (Phase 3/4/6).
-    ${widgetLayerRules}
-    # hyprglass (pkgs/hyprglass, loaded via the HM plugins list below):
-    # Liquid Glass on the quickshell surfaces, ON TOP of the blur+gloss —
-    # refraction/fresnel the flat gradient can't fake. Same namespaces as
-    # the layerrules; the wallpaper surface stays untouched.
-    #
-    # THE RICE DECIDES, and the BAKE agrees with the STAGE: the two enable
-    # keys below are `geometry.blurEnabled` as resolved above, the same two
-    # keys `strillix-rice`'s `live::apply_live` sends as keywords — so a rice
-    # that turns blur off (cadenza) reads glassless whether the desktop
-    # booted into it or staged it, and a rice with NO opinion gets the
-    # host's bake (both on): a live stage sends no glass keyword for it
-    # and reloads this file first. `enabled` is the
-    # global window-glass switch, `layers.enabled` the layer-surface one;
-    # `manage_window_blur` is neither, so it stays 1 (a later blur-on
-    # needs no reload, and the plugin stays loaded exactly as live
-    # leaves it).
-    #
-    # hyprglass targets LAYER surfaces by namespace (layers { namespaces = … }).
-    # For WINDOWS it exposes only a single GLOBAL `manage_window_blur` toggle —
-    # there is NO per-class/per-window targeting in v0.7.0 (verified against the
-    # built plugin's config keys). The User asked for hyprglass on the terminals
-    # (and "any transparent layer") too, so we DO flip manage_window_blur here:
-    # this desktop is terminal-centric and the glass shader only paints visible
-    # TRANSLUCENT content (it discards fully-transparent/opaque-covered
-    # fragments), so opaque windows (Firefox &c.) are untouched while the
-    # frosted kitty gains hyprglass refraction/fresnel ON TOP of Hyprland's own
-    # blur. The `light` preset override below is the lane's fixed set, not a
-    # rice choice (no rice gates it): a slightly brighter frost, which reads
-    # right on the light keys this desktop ships and is one lane constant
-    # away from changing.
-    plugin:hyprglass {
-        enabled = ${if blurEnabled then "1" else "0"}
-        manage_window_blur = 1
-        light {
-            glass_opacity = 0.82
-        }
-        layers {
-            enabled = ${if blurEnabled then "1" else "0"}
-            namespaces = strillix-dock, strillix-launcher, strillix-powermenu${
-              lib.optionalString (widgetGlassNamespaces != "") ", ${widgetGlassNamespaces}"
-            }
-            preset = glass
-        }
-    }
-
-    # ── Terminal corners ──────────────────────────────────────────────────────
-    # The terminal's corners follow the rice, like every other window's: rounded
-    # under a rice that asks for rounding, square under one that does not. The
-    # rule stays explicit — rather than letting the global carry the terminal —
-    # because kitty is the one class that has wanted a radius of its own (a
-    # `rounding 3` that softened only the terminal, before the radius-0 house
-    # style made the pin indistinguishable from the global).
-    windowrule = rounding ${toString rounding}, match:class kitty
+  # ── hyprglass — Liquid Glass ──────────────────────────────────────────────
+  # pkgs/hyprglass, loaded through the HM plugins list below: frost,
+  # refraction and fresnel, which the flat gradient can't fake, on the glass
+  # namespaces above and on translucent windows. Where it glasses a surface
+  # it replaces Hyprland's own blur (its `layers.manage_blur` and
+  # `manage_window_blur`, both on by default), so the blur rules below are
+  # the look of those surfaces only without the plugin.
+  #
+  # THE RICE DECIDES, and the BAKE agrees with the STAGE: the two enable
+  # keys below are `geometry.blurEnabled` as resolved above, the same two
+  # keys `strillix-rice`'s `live::apply_live` sends as keywords — so a rice
+  # that turns blur off (cadenza) reads glassless whether the desktop
+  # booted into it or staged it, and a rice with NO opinion gets the
+  # host's bake (both on): a live stage sends no glass keyword for it
+  # and reloads the bake first. `enabled` is the window glass — every
+  # translucent window, the terminals included (the User asked for
+  # hyprglass on the terminals and "any transparent layer"); glass under an
+  # opaque window is skipped, so Firefox &c. are untouched. `layers.enabled`
+  # is the layer-surface glass.
+  #
+  # `hl.plugin.hyprglass` exists only once the plugin has loaded, so the
+  # block is guarded, the form hyprglass's own README gives.
+  hyprglassLua = ''
+    if hl.plugin.hyprglass then
+      local hg = hl.plugin.hyprglass
+      hg.config({
+        enabled = ${lib.boolToString blurEnabled},
+        layers = { enabled = ${lib.boolToString blurEnabled} },
+      })
+      for _, namespace in ipairs(${lib.generators.toLua { multiline = false; } glassNamespaces}) do
+        hg.layer(namespace, { preset = "glass" })
+      end
+    end
   '';
 
   # NOTE: keybinds, input devices, tiling layout, misc, and BEHAVIOURAL window
   # rules are NOT here — they live in behaviour.nix beside this file, which
   # owns everything that must survive a re-rice untouched. This file keeps
-  # only the theme-derived look above plus the session plumbing below. The
-  # appearance rules (kitty rounding, the strillix-* layerrules) stay
+  # only the theme-derived look plus the session plumbing below. The
+  # appearance rules (kitty rounding, the strillix-* layer rules) stay
   # here on purpose: they are theme's business, not behaviour.
 in
 {
@@ -263,7 +176,7 @@ in
     #
     # NOTE: the NixOS-level module has no extraConfig — the config FILE is
     # owned by home-manager's wayland.windowManager.hyprland below. System
-    # layer = session/portal; home layer = hyprland.conf. package = null in
+    # layer = session/portal; home layer = hyprland.lua. package = null in
     # the home module so Hyprland is installed exactly once (system side).
     programs.hyprland.enable = true;
 
@@ -277,19 +190,21 @@ in
         enable = true;
         package = null; # system programs.hyprland provides the binary
         portalPackage = null; # and the portal
-        configType = "hyprlang"; # explicit: classic hyprland.conf, not lua
+        configType = "lua"; # Hyprland 0.57 reads hyprland.lua alone
 
         # hyprglass — ABI-pinned to this Hyprland (see pkgs/hyprglass).
-        # HM emits the `plugin = <path>` line; config in hyprNoteConfig.
+        # HM writes `hl.plugin.load(<path>)` at the top of hyprland.lua; the
+        # plugin's own config is hyprglassLua, in extraConfig below.
         plugins = [ pkgs.hyprglass ];
 
         # ── systemd / Wayland env handoff (the session-assembly seam) ──────
         # This is what actually brings the desktop up. When enabled the HM
-        # module emits, at the TOP of hyprland.conf:
-        #   exec-once = dbus-update-activation-environment --systemd <vars>
-        #               && systemctl --user start hyprland-session.target
+        # module writes, into hyprland.lua, a `hyprland.start` hook that runs
+        #   dbus-update-activation-environment --systemd <vars>
+        #     && systemctl --user stop hyprland-session.target
+        #     && systemctl --user start hyprland-session.target
         # hyprland-session.target BindsTo graphical-session.target, so this
-        # single line imports HYPRLAND_INSTANCE_SIGNATURE / WAYLAND_DISPLAY /
+        # single hook imports HYPRLAND_INSTANCE_SIGNATURE / WAYLAND_DISPLAY /
         # XDG_CURRENT_DESKTOP into the systemd + D-Bus user environment and
         # pulls up graphical-session.target — which is what every Aoide user
         # service (quickshell, aoided, shellbridge) is `wantedBy`. Without it
@@ -299,7 +214,7 @@ in
         # so this contract survives a future edit to configType/settings that
         # might otherwise silently drop the handoff. `variables` keeps the
         # module default set (the vars listed above) — the clean HM path, not a
-        # hand-rolled exec-once dbus call.
+        # hand-rolled start hook.
         systemd = {
           enable = true;
           variables = [
@@ -311,11 +226,88 @@ in
           ];
         };
 
-        # Bake the theme fragment into hyprland.conf. mkBefore (order 500) so
-        # theme defaults land first; the hyprland behaviour lane's block
-        # and the screenshot dendrite's binds follow at the default order
-        # (1000). One `lines` option, several writers.
-        extraConfig = lib.mkBefore hyprNoteConfig;
+        # The look, as HM settings: each attribute renders as hl.<name>(...)
+        # calls in hyprland.lua, and every writer's settings merge by key, so
+        # the behaviour lane's and the screenshot dendrite's join these and no
+        # writer orders against another.
+        settings = {
+          config = {
+            general = {
+              gaps_out = gapOuter;
+              gaps_in = gapInner;
+              border_size = borderWidth;
+              # Stylix's hyprland target writes these two keys too; the
+              # look's colours win.
+              "col.active_border" = lib.mkForce "rgb(${lib.removePrefix "#" windowBorder})";
+              "col.inactive_border" = lib.mkForce "rgb(${lib.removePrefix "#" windowBorderInactive})";
+            };
+            decoration = {
+              inherit rounding;
+              blur = {
+                enabled = blurEnabled;
+                size = blurSize;
+                passes = blurPasses;
+              };
+            };
+          };
+
+          # The glass namespaces get blur + ignore_alpha (which keeps
+          # transparent regions from rendering as a grey blur stripe), their
+          # look when hyprglass is not loaded: while it is, it replaces
+          # Hyprland's blur on a layer it glasses, and ignore_alpha then does
+          # nothing there.
+          # blur_popups blurs the bar's PopupWindow children (the gadget
+          # popouts) while the bar itself stays unblurred.
+          # strillix-calendar: the calendar popout rides its OWN layer surface
+          # (SteleLayerPopout — not an xdg_popup of strillix-bar) precisely so
+          # blur_popups cannot reach it: its papyrus sheet keeps an opaque
+          # marble frame but cuts a transparent window over the day grid, and
+          # that window must show the desktop CRISPLY (the User, 2026-08-13:
+          # "no blur"). An unmatched layer namespace gets no blur by default —
+          # this rule pins the exclusion EXPLICITLY so a future blanket layer
+          # rule can't silently frost it; it stays out of the glass namespaces
+          # for the same reason. A declared widget without blur gets the same
+          # pinned blur-off.
+          layer_rule =
+            map (namespace: {
+              match.namespace = namespace;
+              blur = true;
+              ignore_alpha = 0.05;
+            }) glassNamespaces
+            ++ [
+              {
+                match.namespace = "strillix-bar";
+                blur_popups = true;
+                ignore_alpha = 0.05;
+              }
+              {
+                match.namespace = "strillix-calendar";
+                blur = false;
+              }
+            ]
+            ++ map (e: {
+              match.namespace = e.namespace;
+              blur = false;
+            }) (lib.filter (e: !e.blur) declaredWidgets);
+
+          # ── Terminal corners ────────────────────────────────────────────
+          # The terminal's corners follow the rice, like every other window's:
+          # rounded under a rice that asks for rounding, square under one that
+          # does not. The rule stays explicit — rather than letting the global
+          # carry the terminal — because kitty is the one class that has
+          # wanted a radius of its own (a `rounding 3` that softened only the
+          # terminal, before the radius-0 house style made the pin
+          # indistinguishable from the global).
+          window_rule = [
+            {
+              match.class = "kitty";
+              inherit rounding;
+            }
+          ];
+        };
+
+        # The one raw-Lua block: hyprglass's own config, hyprglassLua above.
+        extraConfig = hyprglassLua;
       };
 
       # ── Polkit authentication agent ───────────────────────────────────────

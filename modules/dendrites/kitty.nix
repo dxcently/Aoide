@@ -60,19 +60,20 @@
               # Aero-glass terminal: a translucent background so the compositor's
               # blur reads through as frosted glass (the Win7-style sheen), while
               # the TEXT stays fully opaque and crisp (background_opacity fades only
-              # the cell background, not the glyphs). Hyprland owns the blur pass —
-              # it blurs behind any translucent surface when decoration:blur is on
-              # (compositor lane, global) — so kitty's own background_blur (a
-              # macOS/KDE-only path, inert under Hyprland) is turned off here and
-              # the compositor does the frosting instead. The kitty window class is
-              # additionally pinned in the compositor's Aero window rules.
+              # the cell background, not the glyphs). The compositor does the
+              # frosting: hyprglass's window glass on a translucent window, or,
+              # without the plugin, Hyprland's blur when decoration:blur is on
+              # (compositor lane, global). So kitty's own background_blur (a
+              # macOS/KDE-only path, inert under Hyprland) is turned off here. The
+              # kitty window class is additionally pinned in the compositor's
+              # window rules.
               #
               # Brightness (the User): keep the CREAM cell colour (rice base00), just
               # make the terminal read brighter — a high background_opacity (0.86)
               # so the bright cream dominates over the warm painting behind it
               # instead of the wallpaper muddying it dim; hyprglass then glosses
-              # the surface on top (compositor manage_window_blur). The cream +
-              # dark-ink look is unchanged; only the surface got brighter.
+              # the surface. The cream + dark-ink look is unchanged; only the
+              # surface got brighter.
               #
               # This is the host's bake: what a rice with no
               # `geometry.terminalOpacity` opinion shows. Nothing in cargo

@@ -1,13 +1,13 @@
 # modules/dendrites/screenshot.nix — HUMAN screenshot capture (hyprshot+satty).
 #
 # Dendrite shape (CONTRACTS.md §2): selection is the switch,
-# carries its own dependencies, reads no other module (only aoide.user).
+# carries its own dependencies, reads no other module.
 #
 # The dxflake combo, ported verbatim: hyprshot freezes the screen and selects
 # (region or output), satty annotates and copies. Binds live HERE, with the
 # tools — not in the compositor lane (whose bind block documents this seam).
-# HM merges the extraConfig fragment into hyprland.conf; on a box without the
-# compositor lane the fragment is inert.
+# HM merges these binds into hyprland.lua's settings; on a box without the
+# compositor lane they are inert.
 #
 # The AGENT capture path is a separate dendrite (vision.nix — grim/slurp
 # primitives, non-interactive). hyprshot depends on grim under the hood, but
@@ -57,11 +57,20 @@
 
         # dxflake's screenshot binds, verbatim (pkill hyprpicker clears any
         # stuck color-picker overlay before the shot).
-        wayland.windowManager.hyprland.extraConfig = ''
-          # ── Screenshots (screenshot dendrite) ────────────────────────────
-          bind = SUPER, S, exec, pkill hyprpicker; hyprshot -z --raw -m region | satty --filename -
-          bind = SUPER SHIFT, S, exec, pkill hyprpicker; hyprshot -z --raw -m output | satty --filename -
-        '';
+        wayland.windowManager.hyprland.settings.bind = [
+          {
+            _args = [
+              "SUPER + S"
+              (lib.generators.mkLuaInline ''hl.dsp.exec_cmd("pkill hyprpicker; hyprshot -z --raw -m region | satty --filename -")'')
+            ];
+          }
+          {
+            _args = [
+              "SUPER + SHIFT + S"
+              (lib.generators.mkLuaInline ''hl.dsp.exec_cmd("pkill hyprpicker; hyprshot -z --raw -m output | satty --filename -")'')
+            ];
+          }
+        ];
       };
   };
 }

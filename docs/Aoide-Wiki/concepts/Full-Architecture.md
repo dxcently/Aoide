@@ -112,7 +112,7 @@ desktop, not through `aoided`'s CLI trunk).
         theme emit {stage · hyprctl · osc}      rice.nix → dendrites + [[Stylix]]
           │              │            │                               │
           ▼              ▼            ▼                               ▼
-  $STRILLIX_ROOT/stage/theme.json hyprctl    terminal OSC        hyprland.conf · QML colors ·
+  $STRILLIX_ROOT/stage/theme.json hyprctl    terminal OSC        hyprland.lua · QML colors ·
           │              keywords   (color inject)      base16 for every nix app
           ▼
    Quickshell — ThemeState.qml watches the stage file (hot-reload)
@@ -195,7 +195,7 @@ The baked side is carried by three paint dendrites, all real:
   the DAG is rendered via bare `aoide graph`/`aoide conductor`, not a desktop
   overlay ([[Session-Graph]]).
 - **compositor** — [[Hyprland]]; the system layer holds session/portal wiring,
-  the home-manager layer owns `hyprland.conf` with theme baked at build and
+  the home-manager layer owns `hyprland.lua` with theme baked at build and
   live-patched via `hyprctl` during rehearsal. The greeter lane logs in
   through ly, or through greetd with the declared rice's Quickshell face.
 - **stylix** — [[Stylix]]; a base16 scheme synthesized from the v0 palette,

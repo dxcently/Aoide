@@ -90,13 +90,11 @@ loop). Two things to look at, side by side, on the live desktop:
    shows through (the windows and wallpaper behind it), not the hex value — a
    surface can read "too dark" and still be exactly the right colour, so the fix for a
    muddy surface is opacity/glass, not a whiter hex. hyprglass glasses the
-   **windows** too — `manage_window_blur = 1` in the compositor lane extends
-   the Liquid-Glass refraction/fresnel from the quickshell layer surfaces onto
-   the translucent terminal, so terminal and shell wear one glass (the shader
-   only paints visible translucent content, so opaque windows are untouched).
-   The compositor lane's hyprglass block also sets a fixed `light` preset
-   (`glass_opacity = 0.82`) that no rice gates: a slightly brighter frost for
-   the light keys.
+   **windows** too: the translucent terminal gets Liquid-Glass refraction and
+   fresnel as well, though at hyprglass's own defaults, not the `glass` preset
+   the layer surfaces take; an opaque window is skipped (`skip_opaque_windows`,
+   on by default). On a surface it glasses, the glass replaces Hyprland's own
+   blur.
 
    **Everything is edged.** Hard square corners are the house style — the global
    Hyprland decoration `rounding` is 0 for a rice that sets none, the kitty

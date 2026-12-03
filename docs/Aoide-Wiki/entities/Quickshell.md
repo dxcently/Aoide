@@ -70,11 +70,10 @@ the next switch. A rice is edited in the runtime rices
 (`$STRILLIX_ROOT/rices/<rice>`), and a STAGED rice is restored from
 there: after the switch the strillix lane's `strillix-rice-reload` unit runs `strillix
 reload`, which syncs its widget bodies back into `run/qml/rices/<rice>/`.
-`hyprland.conf` is owned by
-home-manager's `wayland.windowManager.hyprland`: the compositor lane
-writes theme + keybind fragments with `mkBefore`, and the quickshell
-lane appends its `exec-once` autostart with `mkAfter`, so the two lanes
-compose the one config file without collision.
+`hyprland.lua` is owned by
+home-manager's `wayland.windowManager.hyprland`: the compositor lanes write
+settings that merge by key, and the shell starts as a systemd user service
+(see the session service below), not from the config file.
 
 ### IPC hot-reload — closing the dynamic-load gap
 
@@ -200,10 +199,10 @@ Pantheon pane (`GadgetFrame`, cream Aero glass, `♪` prompt, lowercase
 Two design decisions worth carrying forward:
 
 - **Trigger is a Hyprland `GlobalShortcut` (`strillix:launcher`), registered
-  in-process** — the compositor binds `SUPER+SPACE` to it via `bind = …,
-  global, strillix:launcher`. `ShellBridge` is outbound-only, so an in-process
-  global shortcut is the cleanest inbound trigger — no new `aoided` command, no
-  inbound socket.
+  in-process** — the compositor binds `SUPER+SPACE` to it with
+  `hl.dsp.global("strillix:launcher")`. `ShellBridge` is outbound-only, so an
+  in-process global shortcut is the cleanest inbound trigger — no new `aoided`
+  command, no inbound socket.
 - **Launch is `DesktopEntry.execute()`** — the same Quickshell-native side-effect
   idiom the shell already uses (`WorkspaceRow.activate()`, `ConductorGadget` →
   `execDetached`). Routing app-launch through `aoided` per house rule #6 has
@@ -212,7 +211,7 @@ Two design decisions worth carrying forward:
 
 The compositor lane also adds `strillix-launcher` to the blur / `ignore_alpha` /
 hyprglass namespaces so the pane frosts like the bar and dock. Both the keybind
-and the blur rules are baked into `hyprland.conf`, so the launcher needs a gated
+and the blur rules are baked into `hyprland.lua`, so the launcher needs a gated
 `switch` to land live (the QML rsyncs into `$STRILLIX_ROOT/run/qml/` the same way).
 
 ## Session service & resilience

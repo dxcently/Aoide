@@ -8,7 +8,7 @@
 //! `hyprctl --batch` keyword list and (when on Hyprland) runs it.
 //!
 //! [`apply_live`] runs `hyprctl reload config-only` first, as its own call:
-//! the compositor re-reads the host's baked `hyprland.conf`, so every field
+//! the compositor re-reads the host's baked `hyprland.lua`, so every field
 //! starts from what the host bakes, and the keyword batch lays only what the
 //! rice has an opinion about over it. A field the rice says nothing about
 //! therefore shows the host's baked value, whatever the previous rice or an

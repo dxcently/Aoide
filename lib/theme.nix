@@ -34,7 +34,7 @@
 # Geometry is the venue's third register and the one that is not a recolour:
 # `strillix.theme.geometry` is set by the rice AND by the host (a host-wide
 # `blurEnabled = false`, a rice-conditional `terminalOpacity`), and the baked
-# `hyprland.conf` and kitty fragment already carry the host's value. `stagePatch`
+# `hyprland.lua` and kitty fragment already carry the host's value. `stagePatch`
 # lays the option's non-null geometry over the document's own, so the twin
 # equals the bake.
 #

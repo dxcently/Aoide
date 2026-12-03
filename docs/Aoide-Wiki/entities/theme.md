@@ -104,7 +104,7 @@ compositor's shape values: `gapsOut`, `gapsIn`, `borderSize`, `rounding`,
 `blurEnabled`, `blurSize`, `blurPasses`, plus `terminalOpacity` — the one field
 whose fallback owner is the kitty dendrite rather than the compositor. Every
 field is `nullOr`, so a rice that sets none of them yields the same
-`hyprland.conf` as one that omits the block entirely. The compositor lane
+`hyprland.lua` as one that omits the block entirely. The compositor lane
 (`modules/dendrites/compositor/hyprland/default.nix`)
 reads the tier directly and falls back field-by-field to its own opinionated
 defaults (`8`/`6`/`2`/`0`/`true`/`8`/`3`) for anything unset. The tier is
@@ -140,7 +140,7 @@ and its includes, so an open window ends where a new one opens, and its font
 zoom resets. The `hyprctl` call is a no-op off
 Hyprland (guarded on `HYPRLAND_INSTANCE_SIGNATURE`) and never fails the
 staging outcome. The reload is the reset: it re-reads the baked
-`hyprland.conf` from disk, discarding whatever else the compositor was
+`hyprland.lua` from disk, discarding whatever else the compositor was
 carrying live, so a staged rice is the host's bake plus what the rice says.
 
 ## The font tier
