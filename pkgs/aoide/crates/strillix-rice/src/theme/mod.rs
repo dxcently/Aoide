@@ -18,7 +18,7 @@
 //!               + hyprlock, the staged lock-screen dress)
 //! ```
 //!
-//! Pure computation only: the effectful half (running `hyprctl --batch`,
+//! Pure computation only: the effectful half (running `hyprctl`,
 //! atomically writing the stage file) lives outside — `live::apply_live` and
 //! `shellbridge::atomic_write` — so the engine is golden-testable and the
 //! host-apply seam stays exactly where rice already draws it.

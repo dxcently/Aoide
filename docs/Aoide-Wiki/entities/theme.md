@@ -114,18 +114,19 @@ the same additive-optional posture as the base16 block. `theme lint` checks
 exactly one field of it — `terminalOpacity`, which must be a plain number in
 [0, 1] or `null`, since it is written into a kitty config line; the rest of the
 tier is outside the engine's schema and reaches Hyprland through
-`live::geometry_keywords`, which types each field itself.
+`live::geometry_options`, which types each field itself.
 
 Staging applies geometry and the window-border colours to the running
 compositor directly: `strx rice stage` first runs `hyprctl reload
-config-only`, which puts the host's baked config back, then builds one
-`hyprctl --batch` `keyword` list over it, in a fixed order (gaps → border size
-→ border colours → rounding → blur, then a second batch for the hyprglass
-pair), emitting a keyword only for a field that actually resolves — an unset
-geometry field sends no keyword, so a rice with no opinion shows the host's
-bake, whatever the previous rice or an out-of-band tweak left (the bake takes
-the same two hyprglass keys from the same `blurEnabled`, so a booted desktop
-and a staged one agree). `terminalOpacity`, not a Hyprland keyword at all, rides
+config-only`, which puts the host's baked config back, then sets the rice's
+options over it in one `hyprctl eval` of `hl.config`, in a fixed order (gaps →
+border size → border colours → rounding → blur, then the hyprglass pair,
+guarded on the plugin being loaded), setting an option only for a field that
+actually resolves — an unset geometry field sets nothing, so a rice with no
+opinion shows the host's bake, whatever the previous rice or an out-of-band
+tweak left (the bake takes the same two hyprglass keys from the same
+`blurEnabled`, so a booted desktop and a staged one agree). `terminalOpacity`,
+not a Hyprland option at all, rides
 `/stage/terminal-colors.conf` as a `background_opacity` line written only
 for a rice that has a value (§4). With none, kitty falls through to
 `/declared/terminal-opacity.conf` — the activation seed writes the
@@ -259,9 +260,9 @@ the live targets can never disagree:
    target) so a Quickshell hot-reload never reads a torn file (the `CONTRACTS.md`
    §4 discipline). Component fallbacks are already applied, so the stage file
    carries concrete colours — Quickshell never reads `null`.
-2. **`hyprctl`** → shell-ready `hyprctl keyword` lines for the compositor window
-   border colours (`general:col.active_border` / `col.inactive_border`), colours
-   formatted as `rgb(rrggbb)`.
+2. **`hyprctl`** → one shell-ready `hyprctl eval` line that sets the window
+   border colours through `hl.config` (`general.col.active_border` /
+   `general.col.inactive_border`), each as the Lua string `"rgb(rrggbb)"`.
 3. **`osc`** → terminal OSC colour sequences (OSC 10/11/12 for fg/bg/cursor plus
    OSC 4 palette slots), mapping the v0 palette onto conventional ANSI slots.
 4. **`file`** → a caller-supplied template rendered through

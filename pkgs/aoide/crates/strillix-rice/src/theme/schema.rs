@@ -341,7 +341,7 @@ pub fn validate(container: &Value) -> Validation {
     // Geometry tier — only `terminalOpacity` is linted here: it is written
     // into a kitty config line (`stage/terminal-colors.conf`), so it must be
     // a plain number in [0, 1] or null (no opinion). The other geometry
-    // fields reach Hyprland through `live::geometry_keywords`, which types
+    // fields reach Hyprland through `live::geometry_options`, which types
     // each one itself.
     if let Some(v) = object_get(container, "geometry").and_then(|g| object_get(g, "terminalOpacity")) {
         if !v.is_null() && terminal_opacity_value(v).is_none() {

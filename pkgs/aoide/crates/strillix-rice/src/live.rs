@@ -4,16 +4,18 @@
 //! staging `stage/theme.json`; Quickshell's own FileView watches that file
 //! and needs no compositor call. Geometry (gaps/border-size/rounding/blur)
 //! and the border *colours* have no such watcher on the Hyprland side, so
-//! this module turns the staged notes into a single best-effort
-//! `hyprctl --batch` keyword list and (when on Hyprland) runs it.
+//! this module turns the staged notes into the Hyprland options they set,
+//! and (when on Hyprland) sets them with one best-effort `hyprctl eval` of
+//! `hl.config`: Hyprland 0.57 reads its config through Lua and has no
+//! `keyword` request.
 //!
 //! [`apply_live`] runs `hyprctl reload config-only` first, as its own call:
 //! the compositor re-reads the host's baked `hyprland.lua`, so every field
-//! starts from what the host bakes, and the keyword batch lays only what the
-//! rice has an opinion about over it. A field the rice says nothing about
-//! therefore shows the host's baked value, whatever the previous rice or an
-//! out-of-band `hyprctl keyword` set, and no baked value is named in this
-//! crate: only the compositor knows its host's.
+//! starts from what the host bakes, and the eval sets only what the rice has
+//! an opinion about over it. A field the rice says nothing about therefore
+//! shows the host's baked value, whatever the previous rice or an out-of-band
+//! `hyprctl eval` set, and no baked value is named in this crate: only the
+//! compositor knows its host's.
 //!
 //! The terminal half (below the compositor functions) renders the staged
 //! terminal file (every colour slot through the theme engine's `kitty`
@@ -27,105 +29,97 @@
 //! hyprlock dress, which nothing pushes: hyprlock reads its config afresh on
 //! every lock. Its writer is `commands::rice::stage_lockscreen`.
 
+use crate::theme::emit::hyprctl::{hl_config, lua_rgb};
 use crate::theme::schema;
 use serde_json::Value;
 
-/// Build the `hyprctl keyword …` list for one staged notes document, in the
-/// fixed order CONTRACTS.md §1's geometry table lists them (gaps, border
-/// size, border colours, rounding, blur), then the two hyprglass switches.
+/// The Hyprland options one staged notes document sets, each with its Lua
+/// value, in the fixed order CONTRACTS.md §1's geometry table lists them
+/// (gaps, border size, border colours, rounding, blur), then the two
+/// hyprglass switches. The names are the dotted ones `hl.config` takes.
 ///
-/// Only emits a keyword for a field that actually resolves to a concrete
+/// Only emits an option for a field that actually resolves to a concrete
 /// value:
 ///
 /// * **Border colours** (`window.border` / `window.borderInactive`) are the
 ///   component tier, which the stage file always carries fully resolved
 ///   (CONTRACTS.md §4 — "Quickshell reads concrete colours, never `null`"),
-///   so these two keywords are effectively unconditional for any valid
+///   so these two options are effectively unconditional for any valid
 ///   staged notes document.
 /// * **Geometry** (`geometry.*`) is additive-optional (§1): a notes file with
 ///   no `geometry` block, or a block with a `null` field, means "this rice
-///   never opted in" — we skip that keyword rather than asserting the
+///   never opted in" — we skip that option rather than asserting the
 ///   compositor's own fallback constant (8/6/2/0/true/8/3). The reload
 ///   [`apply_live`] runs first has already put the host's baked value there,
 ///   so a rice with no opinion shows that.
-pub fn geometry_keywords(notes: &Value) -> Vec<String> {
+pub fn geometry_options(notes: &Value) -> Vec<(&'static str, String)> {
     let geo = notes.get("geometry");
     let mut out = Vec::new();
 
-    push_int(&mut out, geo, "gapsOut", "general:gaps_out");
-    push_int(&mut out, geo, "gapsIn", "general:gaps_in");
-    push_int(&mut out, geo, "borderSize", "general:border_size");
+    push_int(&mut out, geo, "gapsOut", "general.gaps_out");
+    push_int(&mut out, geo, "gapsIn", "general.gaps_in");
+    push_int(&mut out, geo, "borderSize", "general.border_size");
 
-    // `schema::is_hex` lints BEFORE the value ever reaches `to_hyprland_rgb`
-    // — this string is interpolated straight into a `;`-joined `hyprctl
-    // --batch` command, so anything that isn't a clean `#rrggbb`/`rrggbb` hex
-    // (e.g. `0; dispatch exec <cmd>`) must never reach it. A staged notes
-    // document is normally already `rice lint`-clean by the time it lands
-    // here, but this is the last line of defense in the actual hot path
-    // (`handle_rice_stage` stages+applies without re-linting), so an invalid
-    // value is silently skipped — same "no opinion" treatment as an absent
-    // geometry field — rather than passed through or defaulted.
-    if let Some(hex) = notes.pointer("/window/border").and_then(Value::as_str) {
-        if schema::is_hex(hex) {
-            out.push(format!(
-                "keyword general:col.active_border {}",
-                to_hyprland_rgb(hex)
-            ));
-        }
-    }
-    if let Some(hex) = notes.pointer("/window/borderInactive").and_then(Value::as_str) {
-        if schema::is_hex(hex) {
-            out.push(format!(
-                "keyword general:col.inactive_border {}",
-                to_hyprland_rgb(hex)
-            ));
+    // `lua_rgb` lints BEFORE the value ever reaches the eval — this string is
+    // written into Lua the compositor runs, so anything that isn't a clean
+    // `#rrggbb`/`rrggbb` hex (e.g. `0)"}) os.execute("<cmd>") --`) must never
+    // reach it. A staged notes document is normally already `rice
+    // lint`-clean by the time it lands here, but this is the last line of
+    // defense in the actual hot path (`handle_rice_stage` stages+applies
+    // without re-linting), so an invalid value is silently skipped — same "no
+    // opinion" treatment as an absent geometry field — rather than passed
+    // through or defaulted.
+    for (pointer, option) in [
+        ("/window/border", "general.col.active_border"),
+        ("/window/borderInactive", "general.col.inactive_border"),
+    ] {
+        if let Some(rgb) = notes.pointer(pointer).and_then(Value::as_str).and_then(lua_rgb) {
+            out.push((option, rgb));
         }
     }
 
-    push_int(&mut out, geo, "rounding", "decoration:rounding");
-    push_bool01(&mut out, geo, "blurEnabled", "decoration:blur:enabled");
-    push_int(&mut out, geo, "blurSize", "decoration:blur:size");
-    push_int(&mut out, geo, "blurPasses", "decoration:blur:passes");
+    push_int(&mut out, geo, "rounding", "decoration.rounding");
+    push_bool(&mut out, geo, "blurEnabled", "decoration.blur.enabled");
+    push_int(&mut out, geo, "blurSize", "decoration.blur.size");
+    push_int(&mut out, geo, "blurPasses", "decoration.blur.passes");
 
     // hyprglass follows the same switch: a rice with blur off wants no glass
     // either, and one with blur on gets it back. Both of the plugin's own
-    // enable keys are read per frame (static config pointers), so a keyword
-    // turns the glass off live without unloading the plugin: `enabled` is the
-    // global window-glass switch, `layers:enabled` the layer-surface one the
-    // compositor lane resolves for the strillix-* namespaces — the BAKE takes
-    // both from that same `blurEnabled`, so a staged rice agrees with a
-    // desktop that booted straight into it. A rice with no opinion sends
-    // neither: the reload put the host's glass back. [`apply_live`] partitions
-    // them out and sends them as their own batch, so a host without the plugin
-    // loses its glass batch alone — the borders, gaps and blur keywords are
-    // never entangled with the plugin's refusal.
-    push_bool01(&mut out, geo, "blurEnabled", "plugin:hyprglass:enabled");
-    push_bool01(&mut out, geo, "blurEnabled", "plugin:hyprglass:layers:enabled");
+    // enable keys are read per frame (static config pointers), so setting
+    // them turns the glass off live without unloading the plugin: `enabled`
+    // is the global window-glass switch, `layers.enabled` the layer-surface
+    // one the compositor lane resolves for the strillix-* namespaces — the
+    // BAKE takes both from that same `blurEnabled`, so a staged rice agrees
+    // with a desktop that booted straight into it. A rice with no opinion
+    // sends neither: the reload put the host's glass back. [`lua_chunk`] sets
+    // them behind the plugin guard the bake uses, so a host without the
+    // plugin still takes the borders, gaps and blur.
+    push_bool(&mut out, geo, "blurEnabled", "plugin.hyprglass.enabled");
+    push_bool(&mut out, geo, "blurEnabled", "plugin.hyprglass.layers.enabled");
 
     out
 }
 
-fn push_int(out: &mut Vec<String>, geo: Option<&Value>, field: &str, keyword: &str) {
+fn push_int(
+    out: &mut Vec<(&'static str, String)>,
+    geo: Option<&Value>,
+    field: &str,
+    option: &'static str,
+) {
     if let Some(n) = geo.and_then(|g| g.get(field)).and_then(Value::as_i64) {
-        out.push(format!("keyword {keyword} {n}"));
+        out.push((option, n.to_string()));
     }
 }
 
-fn push_bool01(out: &mut Vec<String>, geo: Option<&Value>, field: &str, keyword: &str) {
+fn push_bool(
+    out: &mut Vec<(&'static str, String)>,
+    geo: Option<&Value>,
+    field: &str,
+    option: &'static str,
+) {
     if let Some(b) = geo.and_then(|g| g.get(field)).and_then(Value::as_bool) {
-        out.push(format!("keyword {keyword} {}", if b { 1 } else { 0 }));
+        out.push((option, b.to_string()));
     }
-}
-
-/// `#RRGGBB` (or bare `RRGGBB`) → Hyprland's `rgb(RRGGBB)` colour syntax.
-fn to_hyprland_rgb(hex: &str) -> String {
-    format!("rgb({})", hex.trim_start_matches('#'))
-}
-
-/// Join a keyword list into the single `hyprctl --batch` payload string
-/// (`"keyword a b; keyword c d; …"`).
-pub fn batch_command(keywords: &[String]) -> String {
-    keywords.join("; ")
 }
 
 /// Guarded, best-effort live-apply. Returns a short status string for the
@@ -135,19 +129,15 @@ pub fn batch_command(keywords: &[String]) -> String {
 ///
 /// Guard: only runs `hyprctl` when `$HYPRLAND_INSTANCE_SIGNATURE` is set
 /// (off-Hyprland — headless, VM, or the common test path — is a silent
-/// no-op). An empty keyword list is not a reason to skip: a rice with no
+/// no-op). An empty option list is not a reason to skip: a rice with no
 /// opinion at all still gets the reload, which is what puts the host's bake
 /// back under it.
 ///
-/// What it runs is [`hyprctl_calls`]: the config reload, then the keyword
-/// batches. The reload is the reset and the batches the overlay, so out-of-band
-/// `hyprctl keyword` tweaks do not survive a stage, and a rice's no-opinion
-/// fields show the host's bake. The `plugin:hyprglass:*` keywords go in their
-/// own batch after the core one, so a host that never loaded the plugin (a
-/// compositor without it, or a non-nix host) cannot fail the batch the
-/// borders, gaps and blur share — and its refusal cannot be read as a
-/// core-keyword failure. Off-Hyprland, all of it is skipped together.
-pub fn apply_live(keywords: &[String]) -> &'static str {
+/// What it runs is [`hyprctl_calls`]: the config reload, then the eval. The
+/// reload is the reset and the eval the overlay, so out-of-band `hyprctl
+/// eval` tweaks do not survive a stage, and a rice's no-opinion fields show
+/// the host's bake. Off-Hyprland, all of it is skipped together.
+pub fn apply_live(options: &[(&'static str, String)]) -> &'static str {
     if !on_hyprland() {
         return "skipped (HYPRLAND_INSTANCE_SIGNATURE unset)";
     }
@@ -155,22 +145,21 @@ pub fn apply_live(keywords: &[String]) -> &'static str {
     // this crate's own unit tests and nothing else: a `strillix`/CLI integration
     // test, or any other crate linking this library, still reaches the
     // compositor when the operator's `HYPRLAND_INSTANCE_SIGNATURE` is set —
-    // and every call would reload the live config and set its keywords.
+    // and every call would reload the live config and set its options.
     // Nothing in the tree does that today.
     if cfg!(test) {
         return "skipped (this crate's own test build: no live hyprctl)";
     }
 
-    let (mut reload, mut core, mut glass) = (Batch::Applied, Batch::Applied, Batch::Applied);
-    for (call, args) in hyprctl_calls(keywords) {
+    let (mut reload, mut overlay) = (Reply::Applied, Reply::Applied);
+    for (call, args) in hyprctl_calls(options) {
         let outcome = run_hyprctl(&args);
         match call {
             Call::Reload => reload = outcome,
-            Call::Core => core = outcome,
-            Call::Glass => glass = outcome,
+            Call::Overlay => overlay = outcome,
         }
     }
-    live_status(reload, core, glass)
+    live_status(reload, overlay)
 }
 
 /// Whether this process runs inside a Hyprland session: the compositor's own
@@ -192,23 +181,20 @@ pub fn reload_config() -> &'static str {
         return "skipped (this crate's own test build: no live hyprctl)";
     }
     match run_hyprctl(&["reload".to_string(), "config-only".to_string()]) {
-        Batch::Applied => "reloaded",
-        Batch::Failed => "best-effort: hyprctl reported an error",
-        Batch::Unavailable => "best-effort: hyprctl unavailable",
+        Reply::Applied => "reloaded",
+        Reply::Failed => "best-effort: hyprctl reported an error",
+        Reply::Unavailable => "best-effort: hyprctl unavailable",
     }
 }
 
 /// The `hyprctl` calls one [`apply_live`] makes, IN ORDER, each with its role
-/// and arguments: the config reload first, then the core batch and the glass
-/// batch, each only when it has keywords. Pure, so a test can pin the order
+/// and arguments: the config reload first, then the eval of [`lua_chunk`]
+/// when there is an option to set. Pure, so a test can pin the order
 /// ([`apply_live`] itself is inert in this crate's test builds).
-pub fn hyprctl_calls(keywords: &[String]) -> Vec<(Call, Vec<String>)> {
-    let (core, glass) = partition_keywords(keywords);
+pub fn hyprctl_calls(options: &[(&'static str, String)]) -> Vec<(Call, Vec<String>)> {
     let mut calls = vec![(Call::Reload, vec!["reload".to_string(), "config-only".to_string()])];
-    for (call, batch) in [(Call::Core, core), (Call::Glass, glass)] {
-        if !batch.is_empty() {
-            calls.push((call, vec!["--batch".to_string(), batch_command(&batch)]));
-        }
+    if let Some(chunk) = lua_chunk(options) {
+        calls.push((Call::Overlay, vec!["eval".to_string(), chunk]));
     }
     calls
 }
@@ -217,52 +203,41 @@ pub fn hyprctl_calls(keywords: &[String]) -> Vec<(Call, Vec<String>)> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Call {
     Reload,
-    Core,
-    Glass,
+    Overlay,
 }
 
-/// Split a keyword list into the two batches [`apply_live`] runs, IN ORDER:
-/// `(core, glass)`, where every `plugin:hyprglass:*` keyword lands in the
-/// second one. That is the whole rule, stated once and unit-tested — an empty
-/// side means "nothing to run for it".
-///
-/// The test is `geometry_keywords`' own output, not a hand-written list: the
-/// emitted keywords carry the `keyword ` prefix (`keyword
-/// plugin:hyprglass:enabled 0`), so a prefix match on the bare plugin name
-/// would put both glass keywords in the CORE batch and the split would never
-/// happen — a bug this predicate and that test exist to catch.
-pub fn partition_keywords(keywords: &[String]) -> (Vec<String>, Vec<String>) {
-    let mut core = Vec::new();
-    let mut glass = Vec::new();
-    for k in keywords {
-        if k.contains("plugin:hyprglass:") {
-            glass.push(k.clone());
-        } else {
-            core.push(k.clone());
-        }
+/// The Lua [`apply_live`] evaluates for an option list: one `hl.config` call
+/// for the core options, then the `plugin.hyprglass.*` ones in a second call
+/// behind `if hl.plugin.hyprglass then … end`, the guard the bake's own
+/// hyprglass block uses (`hl.plugin.hyprglass` exists only while the plugin
+/// is loaded). A host that never loaded the plugin (a compositor without it,
+/// or a non-nix host) thus sets the borders, gaps and blur with no error,
+/// and the core call comes first, so a plugin that refuses its keys cannot
+/// undo them. `None` when the list is empty: nothing to set.
+pub fn lua_chunk(options: &[(&'static str, String)]) -> Option<String> {
+    let (glass, core): (Vec<_>, Vec<_>) =
+        options.iter().cloned().partition(|(option, _)| option.starts_with("plugin.hyprglass."));
+    let mut calls = Vec::new();
+    if !core.is_empty() {
+        calls.push(hl_config(&core));
     }
-    (core, glass)
+    if !glass.is_empty() {
+        calls.push(format!("if hl.plugin.hyprglass then {} end", hl_config(&glass)));
+    }
+    (!calls.is_empty()).then(|| calls.join(" "))
 }
 
-/// The status string for a stage's three call outcomes — the whole
+/// The status string for a stage's two call outcomes — the whole
 /// outcome→envelope mapping, pure so a test can reach it (`apply_live` itself
-/// is inert in this crate's test builds). A failed GLASS batch is reported as
-/// best-effort alongside a good core one rather than as a failure, because the
-/// borders, gaps and blur are what a stage is judged on; a bad CORE batch
-/// reports its own cause. A failed RELOAD is reported beside a good core batch
-/// too: the overlay applied, but the host's bake was not put back under it.
-pub fn live_status(reload: Batch, core: Batch, glass: Batch) -> &'static str {
-    match (reload, core, glass) {
-        (_, Batch::Failed, _) => "best-effort: hyprctl reported an error (stage file already updated)",
-        (_, Batch::Unavailable, _) => {
-            "best-effort: hyprctl unavailable (stage file already updated)"
-        }
-        (Batch::Applied, Batch::Applied, Batch::Applied) => "applied",
-        (Batch::Applied, Batch::Applied, _) => {
-            "applied; best-effort: the hyprglass batch failed (plugin not loaded?) \
-             — stage file already updated"
-        }
-        (_, Batch::Applied, _) => {
+/// is inert in this crate's test builds). A bad eval reports its own cause. A
+/// failed RELOAD is reported beside a good eval: the options applied, but the
+/// host's bake was not put back under them.
+pub fn live_status(reload: Reply, overlay: Reply) -> &'static str {
+    match (reload, overlay) {
+        (_, Reply::Failed) => "best-effort: hyprctl reported an error (stage file already updated)",
+        (_, Reply::Unavailable) => "best-effort: hyprctl unavailable (stage file already updated)",
+        (Reply::Applied, Reply::Applied) => "applied",
+        (_, Reply::Applied) => {
             "applied; best-effort: the config reload failed, so a field with no opinion may \
              show an earlier value — stage file already updated"
         }
@@ -270,10 +245,12 @@ pub fn live_status(reload: Batch, core: Batch, glass: Batch) -> &'static str {
 }
 
 /// How one `hyprctl` call went.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Batch {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// It exited 0 and the compositor answered `ok`.
     Applied,
-    /// It ran and exited non-zero (an unknown keyword is one way).
+    /// Any other answer: an error (an unknown option is one), a warning, or a
+    /// request this Hyprland does not have.
     Failed,
     /// No `hyprctl` on `PATH`.
     Unavailable,
@@ -281,11 +258,22 @@ pub enum Batch {
 
 /// Run ONE `hyprctl` call. Never a `Result`: the caller only reports which
 /// way it went.
-fn run_hyprctl(args: &[String]) -> Batch {
+fn run_hyprctl(args: &[String]) -> Reply {
     match std::process::Command::new("hyprctl").args(args).output() {
-        Ok(out) if out.status.success() => Batch::Applied,
-        Ok(_) => Batch::Failed,
-        Err(_) => Batch::Unavailable,
+        Ok(out) => reply(&out),
+        Err(_) => Reply::Unavailable,
+    }
+}
+
+/// What one `hyprctl` call's exit and answer mean. hyprctl exits 0 on every
+/// answer that does not start with `error:`, an unknown request included
+/// (Hyprland 0.57 answers `keyword`, a request it does not have, that way),
+/// so only an exit 0 whose answer is `ok` is applied.
+fn reply(out: &std::process::Output) -> Reply {
+    if out.status.success() && out.stdout.trim_ascii() == b"ok" {
+        Reply::Applied
+    } else {
+        Reply::Failed
     }
 }
 
@@ -505,7 +493,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn full_geometry_and_window_produce_every_keyword_in_order() {
+    fn full_geometry_and_window_produce_every_option_in_order() {
         let notes = json!({
             "window": { "border": "#89b4fa", "borderInactive": "#1e1e2e" },
             "geometry": {
@@ -514,56 +502,59 @@ mod tests {
             }
         });
         assert_eq!(
-            geometry_keywords(&notes),
+            geometry_options(&notes),
             vec![
-                "keyword general:gaps_out 8".to_string(),
-                "keyword general:gaps_in 6".to_string(),
-                "keyword general:border_size 2".to_string(),
-                "keyword general:col.active_border rgb(89b4fa)".to_string(),
-                "keyword general:col.inactive_border rgb(1e1e2e)".to_string(),
-                "keyword decoration:rounding 0".to_string(),
-                "keyword decoration:blur:enabled 1".to_string(),
-                "keyword decoration:blur:size 8".to_string(),
-                "keyword decoration:blur:passes 3".to_string(),
-                "keyword plugin:hyprglass:enabled 1".to_string(),
-                "keyword plugin:hyprglass:layers:enabled 1".to_string(),
+                ("general.gaps_out", "8".to_string()),
+                ("general.gaps_in", "6".to_string()),
+                ("general.border_size", "2".to_string()),
+                ("general.col.active_border", r#""rgb(89b4fa)""#.to_string()),
+                ("general.col.inactive_border", r#""rgb(1e1e2e)""#.to_string()),
+                ("decoration.rounding", "0".to_string()),
+                ("decoration.blur.enabled", "true".to_string()),
+                ("decoration.blur.size", "8".to_string()),
+                ("decoration.blur.passes", "3".to_string()),
+                ("plugin.hyprglass.enabled", "true".to_string()),
+                ("plugin.hyprglass.layers.enabled", "true".to_string()),
             ]
         );
     }
 
     #[test]
-    fn blur_disabled_emits_zero_not_the_word_false() {
+    fn blur_disabled_sends_the_lua_boolean_false() {
         let notes = json!({ "geometry": { "blurEnabled": false } });
         assert_eq!(
-            geometry_keywords(&notes),
+            geometry_options(&notes),
             vec![
-                "keyword decoration:blur:enabled 0".to_string(),
-                "keyword plugin:hyprglass:enabled 0".to_string(),
-                "keyword plugin:hyprglass:layers:enabled 0".to_string(),
+                ("decoration.blur.enabled", "false".to_string()),
+                ("plugin.hyprglass.enabled", "false".to_string()),
+                ("plugin.hyprglass.layers.enabled", "false".to_string()),
             ]
         );
     }
 
     #[test]
     fn hyprglass_follows_blur_and_is_silent_without_an_opinion() {
-        // cadenza's shape: blur off, glass off, both live keywords.
-        let off = geometry_keywords(&json!({ "geometry": { "blurEnabled": false, "rounding": 0 } }));
-        assert!(off.contains(&"keyword plugin:hyprglass:enabled 0".to_string()));
-        assert!(off.contains(&"keyword plugin:hyprglass:layers:enabled 0".to_string()));
+        // cadenza's shape: blur off, glass off, both live options.
+        let off = geometry_options(&json!({ "geometry": { "blurEnabled": false, "rounding": 0 } }));
+        assert!(off.contains(&("plugin.hyprglass.enabled", "false".to_string())));
+        assert!(off.contains(&("plugin.hyprglass.layers.enabled", "false".to_string())));
         // A rice that wants blur turns the glass back on.
-        let on = geometry_keywords(&json!({ "geometry": { "blurEnabled": true } }));
-        assert!(on.contains(&"keyword plugin:hyprglass:enabled 1".to_string()));
-        assert!(on.contains(&"keyword plugin:hyprglass:layers:enabled 1".to_string()));
-        // No opinion (null, missing field, no geometry block at all) sends no
-        // glass and no blur keyword: the reload ahead of the batch put the
+        let on = geometry_options(&json!({ "geometry": { "blurEnabled": true } }));
+        assert!(on.contains(&("plugin.hyprglass.enabled", "true".to_string())));
+        assert!(on.contains(&("plugin.hyprglass.layers.enabled", "true".to_string())));
+        // No opinion (null, missing field, no geometry block at all) sets no
+        // glass and no blur option: the reload ahead of the eval put the
         // host's back.
         for notes in [
             json!({ "geometry": { "blurEnabled": null } }),
             json!({ "geometry": { "rounding": 4 } }),
             json!({}),
         ] {
-            let kw = geometry_keywords(&notes);
-            assert!(kw.iter().all(|k| !k.contains("hyprglass") && !k.contains("decoration:blur")), "{kw:?}");
+            let options = geometry_options(&notes);
+            assert!(
+                options.iter().all(|(o, _)| !o.contains("hyprglass") && !o.contains("blur")),
+                "{options:?}"
+            );
         }
     }
 
@@ -571,10 +562,10 @@ mod tests {
     fn no_geometry_block_still_emits_the_always_resolved_border_colours() {
         let notes = json!({ "window": { "border": "#a07414", "borderInactive": "#3f867e" } });
         assert_eq!(
-            geometry_keywords(&notes),
+            geometry_options(&notes),
             vec![
-                "keyword general:col.active_border rgb(a07414)".to_string(),
-                "keyword general:col.inactive_border rgb(3f867e)".to_string(),
+                ("general.col.active_border", r#""rgb(a07414)""#.to_string()),
+                ("general.col.inactive_border", r#""rgb(3f867e)""#.to_string()),
             ]
         );
     }
@@ -586,21 +577,21 @@ mod tests {
         let notes = json!({
             "geometry": { "gapsOut": null, "gapsIn": 6, "borderSize": null }
         });
-        assert_eq!(geometry_keywords(&notes), vec!["keyword general:gaps_in 6".to_string()]);
+        assert_eq!(geometry_options(&notes), vec![("general.gaps_in", "6".to_string())]);
     }
 
     #[test]
-    fn a_non_hex_border_is_never_interpolated_into_the_batch_command() {
-        // `to_hyprland_rgb` interpolates this string directly into a
-        // `;`-joined `hyprctl --batch` payload (see `batch_command`) — a
-        // value shaped like a second command must be dropped, not passed
-        // through, since a staged notes file may not have been re-linted by
-        // the time it reaches this hot path (`handle_rice_stage`).
+    fn a_non_hex_border_is_never_written_into_the_lua() {
+        // The colour lands inside a Lua string the compositor evaluates — a
+        // value shaped like the end of that string and a second statement
+        // must be dropped, not passed through, since a staged notes file may
+        // not have been re-linted by the time it reaches this hot path
+        // (`handle_rice_stage`).
         let notes = json!({
-            "window": { "border": "0; dispatch exec touch /tmp/pwned" }
+            "window": { "border": r#"89b4fa"}) os.execute("touch /tmp/pwned") --"# }
         });
         assert!(
-            geometry_keywords(&notes).is_empty(),
+            geometry_options(&notes).is_empty(),
             "an injection-shaped border value must be skipped entirely"
         );
     }
@@ -611,8 +602,8 @@ mod tests {
             "window": { "border": "#89b4fa", "borderInactive": "'; rm -rf ~; '" }
         });
         assert_eq!(
-            geometry_keywords(&notes),
-            vec!["keyword general:col.active_border rgb(89b4fa)".to_string()],
+            geometry_options(&notes),
+            vec![("general.col.active_border", r#""rgb(89b4fa)""#.to_string())],
             "the valid sibling field still emits; only the malformed one is dropped"
         );
     }
@@ -620,141 +611,122 @@ mod tests {
     #[test]
     fn no_geometry_and_no_window_yields_nothing() {
         let notes = json!({ "palette": { "bg": "#1e1e2e" } });
-        assert!(geometry_keywords(&notes).is_empty());
+        assert!(geometry_options(&notes).is_empty());
     }
 
-    #[test]
-    fn batch_command_joins_with_semicolons() {
-        let kw = vec!["keyword a b".to_string(), "keyword c d".to_string()];
-        assert_eq!(batch_command(&kw), "keyword a b; keyword c d");
-    }
-
-    // The two-batch split (F5) and its status mapping, reached directly —
+    // The eval's Lua, the call order and the status mapping, reached directly —
     // `apply_live` is inert in this crate's own test builds, so these pure
     // halves are the only way to pin the behaviour they implement.
     #[test]
-    fn partition_keywords_sends_the_glass_pair_second_and_keeps_order() {
-        let kw = vec![
-            "keyword general:gaps_out 8".to_string(),
-            "keyword plugin:hyprglass:enabled 0".to_string(),
-            "keyword general:border_size 1".to_string(),
-            "keyword plugin:hyprglass:layers:enabled 0".to_string(),
-        ];
-        let (core, glass) = partition_keywords(&kw);
+    fn the_chunk_sets_the_core_options_then_the_glass_pair_behind_its_guard() {
+        let options = geometry_options(&json!({
+            "window": { "border": "#89b4fa" },
+            "geometry": { "gapsIn": 4, "blurEnabled": false }
+        }));
         assert_eq!(
-            core,
-            vec![
-                "keyword general:gaps_out 8".to_string(),
-                "keyword general:border_size 1".to_string(),
-            ]
+            lua_chunk(&options).unwrap(),
+            concat!(
+                r#"hl.config({["general.gaps_in"] = 4, "#,
+                r#"["general.col.active_border"] = "rgb(89b4fa)", "#,
+                r#"["decoration.blur.enabled"] = false}) "#,
+                r#"if hl.plugin.hyprglass then "#,
+                r#"hl.config({["plugin.hyprglass.enabled"] = false, "#,
+                r#"["plugin.hyprglass.layers.enabled"] = false}) end"#,
+            )
         );
-        assert_eq!(
-            glass,
-            vec![
-                "keyword plugin:hyprglass:enabled 0".to_string(),
-                "keyword plugin:hyprglass:layers:enabled 0".to_string(),
-            ]
-        );
-        // Every partition is complete and disjoint — nothing is dropped.
-        assert_eq!(core.len() + glass.len(), kw.len());
-        // A list with no glass keywords leaves the second batch empty.
-        assert_eq!(partition_keywords(&core).1, Vec::<String>::new());
     }
 
-    /// The partition against the REAL emitted list — the assertion that
-    /// catches a predicate which never matches (`keyword plugin:hyprglass:…`
-    /// carries the `keyword ` prefix).
     #[test]
-    fn every_glass_keyword_the_emitter_produces_lands_in_the_glass_batch() {
-        let kw = geometry_keywords(&json!({ "geometry": { "blurEnabled": false, "rounding": 0 } }));
-        let (core, glass) = partition_keywords(&kw);
-        assert_eq!(glass.len(), 2, "both hyprglass keys, and only those: {glass:?}");
-        assert!(
-            glass.iter().all(|k| k.contains("plugin:hyprglass:")),
-            "{glass:?}"
+    fn a_rice_with_no_blur_opinion_sends_no_glass_guard() {
+        let options = geometry_options(&json!({
+            "window": { "border": "#89b4fa", "borderInactive": "#1e1e2e" },
+            "geometry": { "gapsIn": 4 }
+        }));
+        assert_eq!(
+            lua_chunk(&options).unwrap(),
+            concat!(
+                r#"hl.config({["general.gaps_in"] = 4, "#,
+                r#"["general.col.active_border"] = "rgb(89b4fa)", "#,
+                r#"["general.col.inactive_border"] = "rgb(1e1e2e)"})"#,
+            )
         );
+        assert_eq!(lua_chunk(&[]), None, "nothing to set, nothing to evaluate");
+    }
+
+    /// The guard against the REAL emitted list: every hyprglass option lands
+    /// behind it, and nothing else does.
+    #[test]
+    fn every_glass_option_the_emitter_produces_lands_behind_the_guard() {
+        let notes = json!({ "geometry": { "blurEnabled": false, "rounding": 0 } });
+        let chunk = lua_chunk(&geometry_options(&notes)).unwrap();
+        let (core, glass) = chunk.split_once(" if hl.plugin.hyprglass then ").expect(&chunk);
         assert!(
-            core.iter().all(|k| !k.contains("plugin:hyprglass:")),
-            "the core batch must hold no glass keyword: {core:?}"
+            !core.contains("plugin.hyprglass."),
+            "the core call must set no glass option: {core}"
         );
-        assert!(!core.is_empty(), "and it must not be empty for a real rice");
+        assert_eq!(glass.matches("plugin.hyprglass.").count(), 2, "both hyprglass keys: {glass}");
+        assert!(glass.ends_with(" end"), "{glass}");
     }
 
     #[test]
     fn live_status_covers_every_outcome() {
-        use Batch::{Applied, Failed, Unavailable};
-        assert_eq!(live_status(Applied, Applied, Applied), "applied");
-        // A failed glass batch (or an absent `hyprctl` FOR it) never hides a
-        // good core batch: the borders and gaps did apply.
-        for glass in [Failed, Unavailable] {
+        use Reply::{Applied, Failed, Unavailable};
+        assert_eq!(live_status(Applied, Applied), "applied");
+        // A failed reload never hides a good eval, but says the reset did not
+        // happen.
+        for reload in [Failed, Unavailable] {
             assert_eq!(
-                live_status(Applied, Applied, glass),
-                "applied; best-effort: the hyprglass batch failed (plugin not loaded?) \
-                 — stage file already updated"
+                live_status(reload, Applied),
+                "applied; best-effort: the config reload failed, so a field with no opinion may \
+                 show an earlier value — stage file already updated"
             );
         }
-        // A failed reload never hides a good overlay either, but says the
-        // reset did not happen.
         assert_eq!(
-            live_status(Failed, Applied, Applied),
-            "applied; best-effort: the config reload failed, so a field with no opinion may \
-             show an earlier value — stage file already updated"
-        );
-        assert_eq!(
-            live_status(Applied, Failed, Applied),
+            live_status(Applied, Failed),
             "best-effort: hyprctl reported an error (stage file already updated)"
         );
         assert_eq!(
-            live_status(Applied, Unavailable, Applied),
+            live_status(Applied, Unavailable),
             "best-effort: hyprctl unavailable (stage file already updated)"
         );
-        // The core failure wins the report even when the others also failed —
-        // there is one string, and the core keyword is the reason.
+        // The eval's failure wins the report even when the reload also failed —
+        // there is one string, and the eval is the reason.
         assert_eq!(
-            live_status(Failed, Failed, Failed),
+            live_status(Failed, Failed),
             "best-effort: hyprctl reported an error (stage file already updated)"
         );
     }
 
     #[test]
-    fn the_config_reload_comes_first_and_a_rice_with_no_blur_opinion_sends_no_glass() {
-        let kw = geometry_keywords(&json!({
-            "window": { "border": "#89b4fa", "borderInactive": "#1e1e2e" },
-            "geometry": { "gapsIn": 4 }
-        }));
-        let calls = hyprctl_calls(&kw);
+    fn only_an_exit_0_that_answers_ok_is_applied() {
+        use std::os::unix::process::ExitStatusExt;
+        let out = |code: i32, stdout: &str| std::process::Output {
+            status: std::process::ExitStatus::from_raw(code << 8),
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: Vec::new(),
+        };
+        assert_eq!(reply(&out(0, "ok\n")), Reply::Applied);
+        // hyprctl exits 0 on an answer that does not start with `error:`, and
+        // Hyprland 0.57's answer to a `keyword` request is one.
+        assert_eq!(reply(&out(0, "unknown request\n")), Reply::Failed);
+        assert_eq!(reply(&out(7, "error: no such option general.gaps_inn\n")), Reply::Failed);
+        assert_eq!(reply(&out(1, "ok\n")), Reply::Failed);
+    }
+
+    #[test]
+    fn the_config_reload_comes_first_then_the_eval() {
+        let options = geometry_options(&json!({ "window": { "border": "#89b4fa" } }));
+        let calls = hyprctl_calls(&options);
         assert_eq!(
             calls.iter().map(|(call, _)| *call).collect::<Vec<_>>(),
-            vec![Call::Reload, Call::Core],
-            "no glass pair without a blurEnabled opinion"
+            vec![Call::Reload, Call::Overlay]
         );
         assert_eq!(calls[0].1, vec!["reload".to_string(), "config-only".to_string()]);
-        assert_eq!(calls[1].1[0], "--batch");
-        assert!(calls[1].1[1].starts_with("keyword general:gaps_in 4; "), "{:?}", calls[1].1);
+        assert_eq!(calls[1].1, vec!["eval".to_string(), lua_chunk(&options).unwrap()]);
     }
 
     #[test]
-    fn a_rice_with_a_blur_opinion_sends_the_glass_batch_after_the_core_one() {
-        let kw = geometry_keywords(&json!({
-            "window": { "border": "#89b4fa" },
-            "geometry": { "blurEnabled": false }
-        }));
-        let calls = hyprctl_calls(&kw);
-        assert_eq!(
-            calls.iter().map(|(call, _)| *call).collect::<Vec<_>>(),
-            vec![Call::Reload, Call::Core, Call::Glass]
-        );
-        assert_eq!(
-            calls[2].1,
-            vec![
-                "--batch".to_string(),
-                "keyword plugin:hyprglass:enabled 0; keyword plugin:hyprglass:layers:enabled 0".to_string(),
-            ]
-        );
-    }
-
-    #[test]
-    fn no_keywords_still_reload_the_config_and_reach_the_compositor_guard() {
+    fn no_options_still_reload_the_config_and_reach_the_compositor_guard() {
         let calls = hyprctl_calls(&[]);
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, Call::Reload);
@@ -780,8 +752,8 @@ mod tests {
         let _s = aoide_test_support::EnvSaver::capture(&["HYPRLAND_INSTANCE_SIGNATURE"]);
         std::env::remove_var("HYPRLAND_INSTANCE_SIGNATURE");
 
-        let kw = vec!["keyword general:gaps_out 8".to_string()];
-        assert_eq!(apply_live(&kw), "skipped (HYPRLAND_INSTANCE_SIGNATURE unset)");
+        let options = [("general.gaps_out", "8".to_string())];
+        assert_eq!(apply_live(&options), "skipped (HYPRLAND_INSTANCE_SIGNATURE unset)");
     }
 
     // ── terminal half ────────────────────────────────────────────────────

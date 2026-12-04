@@ -8,14 +8,16 @@
 //!   order; proves the native deref matches Style Dictionary on the
 //!   ref-using fixture),
 //! * `emit osc`  — byte-identical (OSC streams are order- and byte-sensitive),
-//! * `emit hyprctl` — byte-identical (shell-quoted keyword lines),
 //! * `emit stage`   — SEMANTIC JSON equality (serde's key order legitimately
 //!   differs from `JSON.stringify`; QML reads by key, so shape is the
 //!   contract, bytes are not).
 //!
-//! `emit hyprlock` has no Node original: its goldens are the native engine's
-//! own, written by hand from each fixture's resolved set and a fixed lock
-//! picture path, and pin the dressed form byte for byte.
+//! `emit hyprlock` has no Node original, and `emit hyprctl` departs from its
+//! own: Hyprland 0.57 has no `keyword` request, so where the Node engine
+//! printed two `hyprctl keyword` lines the native engine prints one `hyprctl
+//! eval` line. Their goldens are the native engine's own, written by hand
+//! from each fixture's resolved set (and, for hyprlock, a fixed lock picture
+//! path), and pin each form byte for byte.
 //!
 //! A fourth fixture, `valid-polarity.json`, is NOT part of that parity set:
 //! it pins the NATIVE engine's own posture for a field the Node engine never
@@ -89,7 +91,7 @@ fn emit_osc_is_byte_identical_to_the_node_goldens() {
 }
 
 #[test]
-fn emit_hyprctl_is_byte_identical_to_the_node_goldens() {
+fn emit_hyprctl_matches_its_goldens_byte_for_byte() {
     for fix in FIXTURES {
         let out = emitter("hyprctl")
             .expect("hyprctl backend registered")
@@ -100,7 +102,7 @@ fn emit_hyprctl_is_byte_identical_to_the_node_goldens() {
                 assert_eq!(
                     render_lines(&cmds),
                     golden(&format!("{fix}.emit-hyprctl")),
-                    "{fix}: hyprctl lines must be byte-identical to the Node engine"
+                    "{fix}: the hyprctl line must match its golden byte for byte"
                 );
             }
             other => panic!("{fix}: hyprctl emitted {other:?}, expected Lines"),

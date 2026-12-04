@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 pub fn register(r: &mut Registry) {
     r.insert(cmd!(
         path: ["theme", "emit"],
-        summary: "Emit the fully-resolved theme set through a backend: stage JSON, hyprctl keyword lines, terminal OSC sequences, a file template ({{group.key}}), kitty colours, or the lock screen's hyprlock dress.",
+        summary: "Emit the fully-resolved theme set through a backend: stage JSON, a hyprctl eval line, terminal OSC sequences, a file template ({{group.key}}), kitty colours, or the lock screen's hyprlock dress.",
         args: [
             arg!("target", "string", true, "Emitter backend: stage, hyprctl, osc, file, kitty, or hyprlock."),
             arg!("name", "string", false, "Rice name or path to a theme file; defaults to the staged theme."),

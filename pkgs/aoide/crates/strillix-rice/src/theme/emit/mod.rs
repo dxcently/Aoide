@@ -58,7 +58,7 @@ impl std::error::Error for EmitError {}
 pub enum EmitOutput {
     /// A JSON document (the stage file for Quickshell).
     Json(serde_json::Value),
-    /// Shell-ready argv lines (`hyprctl keyword …`); the CLI quotes/joins
+    /// Shell-ready argv lines (`hyprctl eval …`); the CLI quotes/joins
     /// them one per line, like the Node engine's `shellQuote` join.
     Lines(Vec<Vec<String>>),
     /// A raw byte stream (terminal OSC sequences, file-template render).

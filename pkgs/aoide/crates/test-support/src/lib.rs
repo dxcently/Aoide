@@ -467,9 +467,9 @@ impl MigrationEnvGuard {
 pub const VALID_NOTES: &str = r##"{ "schemaVersion":"0",
     "palette": {"bg":"#0b1021","fg":"#c8d3f5","accent":"#82aaff","urgent":"#ff757f"} }"##;
 
-// Carries a `window` block (border colours), so `hyprctl` keyword-batch
-// construction has something to resolve — VALID_NOTES deliberately does
-// not, to exercise the "empty batch" path elsewhere.
+// Carries a `window` block (border colours), so the live `hl.config`
+// options have something to resolve — VALID_NOTES deliberately does
+// not, to exercise the "nothing to set" path elsewhere.
 pub const NOTES_WITH_WINDOW: &str = r##"{ "schemaVersion":"0",
     "palette": {"bg":"#0b1021","fg":"#c8d3f5","accent":"#82aaff","urgent":"#ff757f"},
     "window": {"border":"#82aaff","borderInactive":"#0b1021"} }"##;

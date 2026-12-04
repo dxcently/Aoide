@@ -232,7 +232,7 @@ fn route_to_marked_draft(rice: &str, draft: &str) -> Result<bool, Outcome> {
         .map_err(|e| Outcome::error("reload", e).with_data(json!({ "reason": "symlink-setup-failed" })))
 }
 
-/// Draft mode's own "sync" beat: apply hyprctl geometry/border keywords, the
+/// Draft mode's own "sync" beat: apply the hyprctl geometry/border options, the
 /// terminal colours and the lock-screen dress (all derived from the CURRENT staged theme —
 /// already the draft's own content via its routing symlink) and sync
 /// widget bodies + the widget-type registry into `run/qml` — the SAME primitives
@@ -262,7 +262,7 @@ fn sync_draft_in_place(rice: &str) -> Outcome {
         }
     };
 
-    let hyprctl_status = crate::live::apply_live(&crate::live::geometry_keywords(&parsed));
+    let hyprctl_status = crate::live::apply_live(&crate::live::geometry_options(&parsed));
     let (terminal_changed, terminal_data) =
         super::rice::stage_terminal_colors(crate::live::terminal_colors(&parsed).as_deref());
 

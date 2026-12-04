@@ -216,7 +216,7 @@ strx reload [--json]
     synced or snapshotted.
   - `staging` — `strx rice stage <rice>`'s own body for the marker's `rice`:
     re-derives `stage/theme.json`, the wallpaper and the terminal colours, applies
-    the hyprctl keywords, and syncs the rice's widget bodies, `manifest.json`
+    the compositor options, and syncs the rice's widget bodies, `manifest.json`
     and the widget-type registry into `run/qml/rices/`.
   - `draft` — the same, except that `stage/theme.json` is the draft's own
     content through its routing symlink and is never re-derived; the sync

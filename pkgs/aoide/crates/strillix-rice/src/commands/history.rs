@@ -1561,10 +1561,10 @@ fn back_unlocked(cmd: &str, entry_flag: Option<u32>, mark_flag: Option<String>) 
     changed.push(theme_path.to_string_lossy().into_owned());
 
     // Best-effort compositor live-apply — the exact sequencing
-    // `handle_rice_stage` uses (geometry/border keywords derived from the
+    // `handle_rice_stage` uses (geometry/border options derived from the
     // SAME theme just written), never fatal: the stage-file write above is
     // already the source of truth for the hot-reload half.
-    let hyprctl_status = crate::live::apply_live(&crate::live::geometry_keywords(&target_record.theme));
+    let hyprctl_status = crate::live::apply_live(&crate::live::geometry_options(&target_record.theme));
     // The terminal half off the same restored theme: the colour file every
     // new kitty window includes, pushed to the open ones — same best-effort
     // tier, through the one writer `rice stage` uses.

@@ -226,22 +226,24 @@
   shape is a §5 change: the test `compose_*` in `commands/rice.rs` pins the
   emitted names.
 - **`live::apply_live` resets, then overlays.** It runs `hyprctl reload
-  config-only` as its own best-effort call, then the keyword batches
-  (`live::hyprctl_calls` is the pure order), so a field a rice has no
-  opinion about shows the HOST's baked value, whatever the previous rice or an
-  out-of-band `hyprctl keyword` set. Do not name a baked value in this crate
+  config-only` as its own best-effort call, then one `hyprctl eval` of
+  `hl.config` (`live::hyprctl_calls` is the pure order), so a field a rice has
+  no opinion about shows the HOST's baked value, whatever the previous rice or
+  an out-of-band `hyprctl eval` set. Do not name a baked value in this crate
   (a constant is right on one host and wrong on another): only the compositor
   knows its host's. Every caller gets the reset — `rice stage`,
   `rice mode stage`/`declarative`, `rice back`, `strx reload`'s draft sync. A
-  rice with no `blurEnabled` opinion therefore sends no `decoration:blur:*`
-  and no hyprglass keyword. The two hyprglass keywords, when sent, are
-  partitioned out (`live::partition_keywords`) as their OWN second `hyprctl
-  --batch`, so a host without the plugin loses its glass batch alone. The
-  predicate is a `contains("plugin:hyprglass:")` on the EMITTED keyword, which
-  carries the `keyword ` prefix — matching the bare plugin name by prefix
-  silently puts both in the core batch, and
-  `every_glass_keyword_the_emitter_produces_lands_in_the_glass_batch` is the
-  test that catches it. **This crate's own unit
+  rice with no `blurEnabled` opinion therefore sets no `decoration.blur.*` and
+  no hyprglass option. The two hyprglass options, when set, go in a second
+  `hl.config` behind `if hl.plugin.hyprglass then … end` (`live::lua_chunk`),
+  the bake's own guard, so a host without the plugin applies the rest with no
+  error; `every_glass_option_the_emitter_produces_lands_behind_the_guard` pins
+  it. The chunk runs as Lua in the compositor, so every value in it is a typed
+  number, a Lua boolean or a `theme::emit::hyprctl::lua_rgb` hex colour, and
+  every name is this crate's own constant. A call counts as applied only when
+  hyprctl exits 0 AND the compositor answers `ok` (`live::reply`): hyprctl
+  exits 0 on any answer that does not start with `error:`, an unknown request
+  included. **This crate's own unit
   tests never run `hyprctl` and never reload the live shell** (`cfg!(test)`
   in `live::apply_live`, after the `HYPRLAND_INSTANCE_SIGNATURE` check, and
   at the head of `ipc::quickshell_ipc_reload`): `cfg!` is evaluated when

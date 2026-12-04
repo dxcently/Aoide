@@ -1,17 +1,18 @@
-//! The hyprctl emitter — compositor dispatch commands. Port of
-//! `emitters.js::emitHyprctl`.
-//!
-//! Window decoration is the compositor's v0 surface. hyprctl expects colours
-//! as `rgb(rrggbb)` / `rgba(rrggbbaa)`; we emit the two border colours as
-//! keyword setters — argv-style lines, well-formed and quoting-safe.
-//! Byte-order-sensitive: the CLI joins them shell-quoted one per line and the
-//! golden is byte-compared, so [`shell_quote`] lives here (it IS part of the
-//! emitted bytes, ported from the Node CLI's `shellQuote`).
+//! The hyprctl emitter — the compositor's window decoration as one
+//! `hyprctl eval` line. Hyprland 0.57 reads its config through Lua and has
+//! no `keyword` request, so the two border colours are set through
+//! `hl.config`, keyed by their dotted option names; [`hl_config`] and
+//! [`lua_rgb`] build that call, and the live stage (`live::apply_live`)
+//! sends the same form. Byte-order-sensitive: the CLI joins the argv
+//! shell-quoted and the golden is byte-compared, so [`shell_quote`] lives
+//! here (it IS part of the emitted bytes, ported from the Node CLI's
+//! `shellQuote`).
 
 use crate::theme::emit::{EmitError, EmitOpts, EmitOutput, Emitter};
 use crate::theme::resolve::Resolved;
+use crate::theme::schema;
 
-/// `emitHyprctl` — the two border-keyword argv lines, in fixed order
+/// `emitHyprctl` — one `hyprctl eval` line that sets the two border colours
 /// (active, then inactive).
 pub struct Hyprctl;
 
@@ -25,9 +26,23 @@ impl Emitter for Hyprctl {
     }
 }
 
-fn hypr_color(hex: &str) -> String {
-    // JS: `String(hex).replace(/^#/, "")` → `rgb(...)`.
-    format!("rgb({})", hex.trim_start_matches('#'))
+/// One `hl.config` call setting each dotted Hyprland option to its Lua
+/// value, in the order given: `hl.config({["general.gaps_in"] = 4})`. The
+/// names are this crate's own, and every value is a typed number, a Lua
+/// boolean or a [`lua_rgb`] colour, so nothing a notes file says is written
+/// into it as is.
+pub fn hl_config(options: &[(&str, String)]) -> String {
+    let fields: Vec<String> =
+        options.iter().map(|(option, value)| format!(r#"["{option}"] = {value}"#)).collect();
+    format!("hl.config({{{}}})", fields.join(", "))
+}
+
+/// `#RRGGBB` (or bare `RRGGBB`) → the Lua string Hyprland reads a colour
+/// from, `"rgb(RRGGBB)"`; `None` for anything else. The string lands in Lua
+/// the compositor runs, so only a clean six-digit hex colour
+/// (`schema::is_hex`) reaches it.
+pub fn lua_rgb(hex: &str) -> Option<String> {
+    schema::is_hex(hex).then(|| format!(r#""rgb({})""#, hex.trim_start_matches('#')))
 }
 
 pub fn emit_hyprctl(r: &Resolved) -> Vec<Vec<String>> {
@@ -38,20 +53,14 @@ pub fn emit_hyprctl(r: &Resolved) -> Vec<Vec<String>> {
             .map(|(_, v)| v.clone())
             .unwrap_or_default()
     };
-    vec![
-        vec![
-            "hyprctl".to_string(),
-            "keyword".to_string(),
-            "general:col.active_border".to_string(),
-            hypr_color(&get("border")),
-        ],
-        vec![
-            "hyprctl".to_string(),
-            "keyword".to_string(),
-            "general:col.inactive_border".to_string(),
-            hypr_color(&get("borderInactive")),
-        ],
+    let options: Vec<(&str, String)> = [
+        ("general.col.active_border", "border"),
+        ("general.col.inactive_border", "borderInactive"),
     ]
+    .into_iter()
+    .filter_map(|(option, field)| lua_rgb(&get(field)).map(|value| (option, value)))
+    .collect();
+    vec![vec!["hyprctl".to_string(), "eval".to_string(), hl_config(&options)]]
 }
 
 /// The Node CLI's `shellQuote`: safe-char classes pass through unquoted,
@@ -93,13 +102,55 @@ mod tests {
     }
 
     #[test]
-    fn hyprctl_emits_two_border_keywords_in_fixed_order() {
-        let cmds = emit_hyprctl(&resolved("valid.json"));
-        assert_eq!(cmds.len(), 2);
-        assert_eq!(cmds[0][0..3], ["hyprctl", "keyword", "general:col.active_border"]);
-        assert_eq!(cmds[0][3], "rgb(89b4fa)");
-        assert_eq!(cmds[1][2], "general:col.inactive_border");
-        assert_eq!(cmds[1][3], "rgb(1e1e2e)");
+    fn hyprctl_emits_one_eval_line_setting_both_border_colours() {
+        assert_eq!(
+            emit_hyprctl(&resolved("valid.json")),
+            vec![vec![
+                "hyprctl".to_string(),
+                "eval".to_string(),
+                concat!(
+                    r#"hl.config({["general.col.active_border"] = "rgb(89b4fa)", "#,
+                    r#"["general.col.inactive_border"] = "rgb(1e1e2e)"})"#,
+                )
+                .to_string(),
+            ]]
+        );
+    }
+
+    #[test]
+    fn a_window_colour_that_is_not_hex_never_reaches_the_lua() {
+        let mut r = resolved("valid.json");
+        for (key, value) in r.window.iter_mut() {
+            if key.as_str() == "border" {
+                *value = r#"89b4fa"}) os.execute("touch /tmp/pwned") --"#.to_string();
+            }
+        }
+        assert_eq!(
+            emit_hyprctl(&r)[0][2],
+            r#"hl.config({["general.col.inactive_border"] = "rgb(1e1e2e)"})"#
+        );
+    }
+
+    #[test]
+    fn lua_rgb_takes_only_a_clean_hex_colour() {
+        assert_eq!(lua_rgb("#89b4fa").as_deref(), Some(r#""rgb(89b4fa)""#));
+        assert_eq!(lua_rgb("89b4fa").as_deref(), Some(r#""rgb(89b4fa)""#));
+        for bad in ["#89b4f", "#89b4fa00", "rgb(89b4fa)", "89b4fa\"", ""] {
+            assert_eq!(lua_rgb(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn hl_config_keys_each_option_by_its_dotted_name() {
+        let options = [
+            ("general.gaps_in", "4".to_string()),
+            ("decoration.blur.enabled", "false".to_string()),
+        ];
+        assert_eq!(
+            hl_config(&options),
+            r#"hl.config({["general.gaps_in"] = 4, ["decoration.blur.enabled"] = false})"#
+        );
+        assert_eq!(hl_config(&[]), "hl.config({})");
     }
 
     #[test]
@@ -112,7 +163,7 @@ mod tests {
             assert_eq!(
                 render_lines(&cmds),
                 golden,
-                "{fix}: hyprctl output must be byte-identical to the Node engine"
+                "{fix}: hyprctl output must match its golden byte for byte"
             );
         }
     }

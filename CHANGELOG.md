@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Live stages reach Hyprland 0.57
+
+- Hyprland 0.57 has no `keyword` request, and `hyprctl --batch` exits 0 whatever its requests answer, so on 0.57 a live stage (`rice stage`, `rice mode stage` and `declarative`, `rice back`, `strx reload`) put the host's bake back and then set nothing — no rice's gaps, border colours, rounding, blur or glass reached the compositor — while its envelope said `applied`. A stage now sets the rice's options through one `hyprctl eval` of `hl.config` after the reload, with hyprglass's two enable keys behind the guard the bake uses (`if hl.plugin.hyprglass then … end`), and a call counts as applied only when hyprctl exits 0 and the compositor answers `ok`. A loaded hyprglass that refuses its own keys now reports the stage as `best-effort: hyprctl reported an error`, where the old glass batch had its own line; the borders, gaps and blur still apply, since they are set first.
+- `strx theme emit hyprctl` prints one `hyprctl eval` line that sets both border colours through `hl.config`, in place of the two `hyprctl keyword` lines Hyprland 0.57 does not know.
+
 ### A hung lock conversation starts again
 
 - Quickshell runs the lock's PAM conversation in a fork of the shell with no exec, and that child can hang after an answer. The lock's VM test caught it once, after a refused password: the lock waited for a result that never came, with the floor's field disabled and a face's answers going nowhere, so nothing on the lock screen could open the session. A conversation that says nothing for 15 s after an answer is now killed and started again, and the face is told to try again. A second such cut with no result in between hands the lock to hyprlock, as a conversation that cannot start again already does, so a backend that always stays silent longer than that, such as an unreachable directory server or a fail delay over 15 s, ends up on hyprlock rather than cut forever. Any PAM message stops the clock; a hang before the first prompt, or after a later message, is not caught.

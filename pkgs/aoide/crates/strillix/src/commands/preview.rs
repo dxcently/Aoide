@@ -1881,7 +1881,7 @@ fn spawn_quickshell(qml_path: &Path, root: &Path) -> std::io::Result<Child> {
 /// monitor query that fails) is swallowed silently — `aoide_screen` is not
 /// a strillix dependency (root `AGENTS.md`'s core/paint boundary), so this
 /// shells `hyprctl` directly, the same pattern `strillix_rice::live::
-/// apply_live` already uses for its own best-effort geometry keywords.
+/// apply_live` already uses for its own best-effort geometry options.
 fn best_effort_float(canvas_pid: u32) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {

@@ -452,7 +452,7 @@ fn venue_refusal(cause: Cause) -> Outcome {
 /// `theme.json` (plus a derivable wallpaper) into `<stage>/` so the Quickshell
 /// surfaces hot-reload it, AND best-effort live-apply its geometry + border
 /// colours to the running compositor: `hyprctl reload config-only`, then
-/// `hyprctl --batch keyword …` over it (guarded on
+/// one `hyprctl eval` of `hl.config` over it (guarded on
 /// `$HYPRLAND_INSTANCE_SIGNATURE`; see `crate::live::apply_live`). ALSO syncs the
 /// rice's widget QML bodies (`rices/<name>/widgets/*.qml`) into the
 /// live runtime tree (`run/qml/rices/<name>/`, `crate::widgets`) so
@@ -494,7 +494,7 @@ pub(crate) struct StagePlan {
     name: String,
     repin: bool,
     staged: String,
-    hypr_keywords: Vec<String>,
+    hypr_options: Vec<(&'static str, String)>,
     terminal_conf: Option<String>,
     lock_image: Option<std::path::PathBuf>,
     lock_conf: Result<String, String>,
@@ -574,10 +574,10 @@ pub(crate) fn plan_rice_stage(inv: &Invocation, repin: bool) -> Result<StagePlan
         overlay_venue(&mut parsed)?;
     }
 
-    // Compute the compositor keyword batch BEFORE `parsed` is consumed below
+    // Compute the compositor options BEFORE `parsed` is consumed below
     // (geometry + border colours only — an absent/null geometry field is
-    // skipped rather than defaulted, see `crate::live::geometry_keywords`).
-    let hypr_keywords = crate::live::geometry_keywords(&parsed);
+    // skipped rather than defaulted, see `crate::live::geometry_options`).
+    let hypr_options = crate::live::geometry_options(&parsed);
     // The terminal half, off the same parsed notes (see `stage_terminal_colors`).
     let terminal_conf = crate::live::terminal_colors(&parsed);
     // The lock-screen half: only a rice that ships its own picture dresses
@@ -614,12 +614,12 @@ pub(crate) fn plan_rice_stage(inv: &Invocation, repin: bool) -> Result<StagePlan
         }
     };
 
-    Ok(StagePlan { name, repin, staged, hypr_keywords, terminal_conf, lock_image, lock_conf, rices })
+    Ok(StagePlan { name, repin, staged, hypr_options, terminal_conf, lock_image, lock_conf, rices })
 }
 
 /// The writing half of a stage, from a [`plan_rice_stage`] plan.
 pub(crate) fn apply_rice_stage(plan: StagePlan) -> Outcome {
-    let StagePlan { name, repin, staged, hypr_keywords, terminal_conf, lock_image, lock_conf, rices } = plan;
+    let StagePlan { name, repin, staged, hypr_options, terminal_conf, lock_image, lock_conf, rices } = plan;
     let stage = crate::paths::stage_dir();
     let notes_dst = stage.join("theme.json");
     if let Err(e) = shellbridge::atomic_write(&notes_dst, &staged) {
@@ -633,8 +633,8 @@ pub(crate) fn apply_rice_stage(plan: StagePlan) -> Outcome {
     // truth for the hot-reload half (Quickshell's FileView); this hyprctl call
     // is on top of it, never a precondition for it — a failed/absent hyprctl
     // never turns this preview into an error. It reloads the host's config
-    // first and overlays the keywords on it (`crate::live::apply_live`).
-    let hyprctl_status = crate::live::apply_live(&hypr_keywords);
+    // first and sets the rice's options over it (`crate::live::apply_live`).
+    let hyprctl_status = crate::live::apply_live(&hypr_options);
 
     // Terminals: the staged colour file every new kitty window includes, then
     // a best-effort push to the open ones. Same tier as the hyprctl call —
@@ -766,7 +766,7 @@ pub(crate) fn apply_rice_stage(plan: StagePlan) -> Outcome {
         "seam": "Quickshell hot-reloads stage/theme.json (palette + component tiers); \
                  geometry + border colours are ALSO applied \
                  live via best-effort, guarded `hyprctl reload config-only` then \
-                 `hyprctl --batch keyword …` (see live.rs); terminal colours land in \
+                 one `hyprctl eval` of `hl.config` (see live.rs); terminal colours land in \
                  stage/terminal-colors.conf (every new kitty window includes it) and \
                  open kitty windows reload their config over kitty's control socket; a rice that \
                  ships a lock picture also dresses stage/hyprlock.conf, which hyprlock \

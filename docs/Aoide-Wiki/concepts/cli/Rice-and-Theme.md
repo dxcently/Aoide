@@ -97,12 +97,13 @@ strx rice stage [<name>] [--json]
   `rices/<rice>/drafts/<draft>/history/NNNN.json` and
   `history/head.json` — non-fatal on failure (`entry: null, entryError` in data).
 - **Pipes to / output:** best-effort `hyprctl reload config-only` (the host's
-  bake back under the rice), then `hyprctl --batch "keyword …; …"` with
-  geometry + border keywords (`general:gaps_out`, `general:gaps_in`,
-  `general:border_size`, `general:col.active_border`,
-  `general:col.inactive_border`, `decoration:rounding`,
-  `decoration:blur:enabled|size|passes`, plus the hyprglass pair when the rice
-  has a `blurEnabled` opinion) — a field with no opinion shows the host's
+  bake back under the rice), then one `hyprctl eval` of `hl.config` setting
+  the geometry + border options (`general.gaps_out`, `general.gaps_in`,
+  `general.border_size`, `general.col.active_border`,
+  `general.col.inactive_border`, `decoration.rounding`,
+  `decoration.blur.enabled|size|passes`, plus the hyprglass pair, behind a
+  guard on the plugin being loaded, when the rice has a `blurEnabled`
+  opinion) — a field with no opinion shows the host's
   bake, skipped silently off Hyprland, never fatal
   (`pkgs/aoide/crates/strillix-rice/src/live.rs`). If the widget-body sync changed
   anything, spawns `quickshell -p <run_qml_dir>/shell.qml ipc call shell
@@ -458,9 +459,9 @@ strx theme emit <target> [<name>|<path>] [--out PATH] [--template STR] [--json]
   (`pkgs/aoide/crates/strillix-rice/src/theme/emit/`):
   - `stage` — pretty stage JSON: `{schemaVersion, palette, bar, notif,
     window, base16?}`, component fallbacks applied, never null.
-  - `hyprctl` — two shell-quoted argv lines, one per line:
-    `hyprctl keyword general:col.active_border rgb(rrggbb)` then
-    `general:col.inactive_border`.
+  - `hyprctl` — one shell-quoted argv line, `hyprctl eval` of an `hl.config`
+    call setting `general.col.active_border` then
+    `general.col.inactive_border` to `"rgb(rrggbb)"`.
   - `osc` — raw terminal sequences `ESC ] Ps ; rgb:rrrr/gggg/bbbb BEL`
     concatenated: OSC 11 (bg), 10 (fg), 12 (cursor/accent), then OSC 4 slots
     0/4/1/7 (bg/accent/urgent/fg).
@@ -775,7 +776,7 @@ strx rice back [--entry N | --mark <letter>] [--json]
   archived `wallpaper.json` is never written); re-syncs
   `run/qml/rices/registry.json` from the reverted theme's `.widgets` key;
   finally moves `history/head.json` to the target.
-- **Pipes to / output:** best-effort `hyprctl --batch` geometry/border apply
+- **Pipes to / output:** best-effort `hyprctl eval` geometry/border apply
   from the reverted theme (same `live::apply_live` as `rice stage`). No
   Quickshell IPC reload — every file written here is FileView-watched; the
   IPC lane exists only for dynamically-loaded widget bodies, which a revert

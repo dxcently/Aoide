@@ -12,7 +12,7 @@ wins.
 
 Today the rice loop reaches exactly two kinds of surface: QML (staged
 via `run/qml` + the stage twin, hot-reloaded by Quickshell's FileView)
-and the compositor's live keywords (`hyprctl keyword`, applied by
+and the compositor's live options (`hyprctl eval` of `hl.config`, applied by
 `rice stage`). Everything else on a desktop — the bar a user actually
 runs when it isn't Quickshell's, the notification daemon's config, a
 launcher's theme file — is either Stylix-derived (rebuild-gated,
@@ -41,7 +41,7 @@ management seam"). This lane completes that seam.
    elements). A per-element OPTIONAL `reload` field (waybar's
    SIGUSR2, `hyprctl reload`) is a later optimization, never
    required. Capability is TIERED per element: hyprland keeps its
-   live `hyprctl keyword` seam; niri or anything else is
+   live `hyprctl eval` seam; niri or anything else is
    restart/rebuild-only until someone adds a descriptor line. No
    bespoke hot-reload engineering per element class.
 3. **A rice grows `elements/<name>/`** — raw config files
@@ -183,7 +183,7 @@ runtime rices by `strx reload` (the strillix lane's
 ```
 strx rice stage <rice>
   ├─ theme.json → $STRILLIX_ROOT/stage/theme.json          (existing, atomic)
-  ├─ hyprctl keyword batch                          (existing, live tier)
+  ├─ hyprctl eval of hl.config                      (existing, live tier)
   ├─ widget QML → run/qml + IPC reload              (existing)
   └─ NEW: for each rices/<rice>/elements/<e>/element.json
        ├─ verbatim files copied, template files rendered
@@ -236,7 +236,7 @@ never transcribes, never rewrites file contents.
 
 | Tier | Mechanism | Latency | Members |
 | --- | --- | --- | --- |
-| live | stage-file watch (QML FileView) · `hyprctl keyword` · OSC | instant | Quickshell widgets, hyprland borders/geometry, terminals |
+| live | stage-file watch (QML FileView) · `hyprctl eval` · OSC | instant | Quickshell widgets, hyprland borders/geometry, terminals |
 | hot | `{{palette.*}}` templates rendered at stage + element reload/restart | seconds | tokenized elements (`template: true` files) |
 | rebuild-gated | Stylix auto-targets the rice doesn't own · untokenized captures | one switch | GTK/Qt (Stylix stays the right tool), fresh captures |
 

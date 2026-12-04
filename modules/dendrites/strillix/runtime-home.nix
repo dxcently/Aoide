@@ -744,7 +744,7 @@ in
           # one; after `reloadSystemd`, so a unit this switch introduces is loaded;
           # and after `onFilesChange`, where home-manager's `hyprctl reload
           # config-only` runs on hosts whose home-manager hyprland package is
-          # non-null — a config reload after the reload would reset the keywords it
+          # non-null — a config reload after the reload would reset the options it
           # applied live. (The compositor lane sets that package to null, so there
           # only Hyprland's own file watcher reloads the config.) Both units no-op
           # when inactive (a boot activation has no session); the session's own
@@ -890,7 +890,7 @@ in
           # the routed draft, and `strillix reload` is its reader: it re-stages that
           # rice (staging), re-routes and re-syncs the draft (draft), or reloads
           # the shell alone (declarative) — palette, wallpaper, widget bodies, slot
-          # map, registry, compositor keywords and terminal colours. Nix never
+          # map, registry, compositor options and terminal colours. Nix never
           # reads the mode; this unit only runs the reader.
           #
           # Four constraints are invisible from this file:

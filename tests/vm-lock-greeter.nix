@@ -534,6 +534,36 @@ pkgs.testers.runNixOSTest {
         assert_never_unlocked(face)
         wait_shell(face)
 
+    with subtest("face: a staged rice's geometry, border colour and glass reach the compositor"):
+        options = ["general:gaps_out", "general:gaps_in", "general:col.active_border",
+                   "decoration:blur:enabled", "plugin:hyprglass:enabled", "plugin:hyprglass:layers:enabled"]
+
+        def option(name):
+            o = json.loads(as_khoa(face, f"hyprctl -j getoption {name}"))
+            o.pop("set", None)
+            return o
+
+        before = {name: option(name) for name in options}
+        # An out-of-band value, which the stage's reload clears.
+        as_khoa(face, "hyprctl eval 'hl.config({[\"general.gaps_out\"] = 31})'")
+        assert option("general:gaps_out")["css"] == "31 31 31 31", option("general:gaps_out")
+        theme = "$HOME/.strillix/rices/aubade/theme.json"
+        as_khoa(face, f"cp {theme} /tmp/aubade-theme.json && "
+                "jq '. + {window: {border: \"#c0ffee\"}, geometry: {gapsIn: 13, blurEnabled: false}}' "
+                f"/tmp/aubade-theme.json > {theme}")
+        o = json.loads(as_khoa(face, "strillix rice mode stage aubade --json"))
+        assert o["data"]["hyprctl"] == "applied", o
+        assert option("general:gaps_out") == before["general:gaps_out"], "the stage's reload left an out-of-band value"
+        assert option("general:gaps_in")["css"] == "13 13 13 13", option("general:gaps_in")
+        assert option("general:col.active_border")["gradient"] == "ffc0ffee 0deg", option("general:col.active_border")
+        for name in options[3:]:
+            assert option(name)["bool"] is False, (name, option(name))
+        # The declared rice again, re-pinned from its declared twin: the bake.
+        as_khoa(face, f"cp /tmp/aubade-theme.json {theme}")
+        o = json.loads(as_khoa(face, "strillix rice mode declarative aubade --json"))
+        assert o["data"]["hyprctl"] == "applied", o
+        assert {name: option(name) for name in options} == before
+
     # ══ plain: ly + hyprlock ═══════════════════════════════════════════════
     with subtest("plain: the login screen is ly"):
         plain.wait_for_unit("display-manager.service")

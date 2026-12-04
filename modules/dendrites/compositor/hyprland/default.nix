@@ -134,10 +134,10 @@ let
   #
   # THE RICE DECIDES, and the BAKE agrees with the STAGE: the two enable
   # keys below are `geometry.blurEnabled` as resolved above, the same two
-  # keys `strillix-rice`'s `live::apply_live` sends as keywords — so a rice
-  # that turns blur off (cadenza) reads glassless whether the desktop
-  # booted into it or staged it, and a rice with NO opinion gets the
-  # host's bake (both on): a live stage sends no glass keyword for it
+  # keys `strillix-rice`'s `live::apply_live` sets through `hl.config`,
+  # behind the guard below — so a rice that turns blur off (cadenza) reads
+  # glassless whether booted or staged, and a rice with NO opinion gets
+  # the host's bake (both on): a live stage sets no glass option for it
   # and reloads the bake first. `enabled` is the window glass — every
   # translucent window, the terminals included (the User asked for
   # hyprglass on the terminals and "any transparent layer"); glass under an

@@ -251,7 +251,7 @@ this is structure, not features.
   itself, one env-guarded `hyprctl` call in `rice::live` — none of it reaches
   `nixos-rebuild`, `switch`, or service *installation*, the shape
   `management`'s charter actually names. The env-guarded `hyprctl` call
-  stayed a function separate from `rice::live::geometry_keywords` so a
+  stayed a function separate from `rice::live::geometry_options` so a
   future `management` crate could lift just the host-effect half out later
   without touching the pure computation. `management` is deferred
   indefinitely until real host-ops commands (rebuild/switch/service

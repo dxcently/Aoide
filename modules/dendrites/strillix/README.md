@@ -131,7 +131,7 @@ stay the runtime's own. `runtime.nix` publishes the filled slots as
   and the seed into both stage twins), and nix never reads `stage/mode.json`.
   Then one user unit runs `strx reload`, which re-stages whatever the mode names:
   the last staged rice (palette, wallpaper, widget bodies, slot map, registry,
-  compositor keywords, terminal colours), the routed draft (re-routed and
+  compositor options, terminal colours), the routed draft (re-routed and
   re-synced), or, in `declarative`, nothing but the shell's reload. The unit is
   a one-shot ordered Before `strillix-quickshell.service`, so the shell's first
   frame is the staged rice, and it runs in the user manager because

@@ -1,2 +1,1 @@
-hyprctl keyword general:col.active_border rgb(89b4fa)
-hyprctl keyword general:col.inactive_border rgb(1e1e2e)
+hyprctl eval 'hl.config({["general.col.active_border"] = "rgb(89b4fa)", ["general.col.inactive_border"] = "rgb(1e1e2e)"})'

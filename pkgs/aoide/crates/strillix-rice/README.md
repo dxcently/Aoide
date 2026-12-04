@@ -3,7 +3,7 @@
 Strillix's ricing/design engine: the native theme engine (schema validation,
 `{group.key}` deref + component fallback, stage/hyprctl/osc/file/kitty/hyprlock
 emitters), `rice compose`'s scaffolding/rendering, wallpaper-art derivation, the
-Hyprland geometry keyword live-apply, the staged terminal colours, and the
+Hyprland geometry live-apply, the staged terminal colours, and the
 element render pipeline (non-QML rice targets — waybar, dunst, anything with
 a config file). Paint-side — ships in `strillix`, not core.
 
@@ -15,10 +15,11 @@ a config file). Paint-side — ships in `strillix`, not core.
   block), so a document may legitimately hold more than the resolved set —
   `tests/theme_goldens.rs`'s polarity fixture is the contract.
 - `live` — computes + (best-effort) applies the Hyprland geometry/border
-  keyword list a staged notes document implies, over a `hyprctl reload
-  config-only` that puts the host's bake back first (`blurEnabled` also
-  switches hyprglass's two live enable keys; a field with no opinion sends
-  nothing and shows the bake),
+  options a staged notes document implies, as one `hyprctl eval` of
+  `hl.config` over a `hyprctl reload config-only` that puts the host's bake
+  back first (`blurEnabled` also switches hyprglass's two enable keys, behind
+  a guard on the plugin being loaded; a field with no opinion sends nothing
+  and shows the bake),
   renders the staged terminal colour
   file (`terminal_colors`, through the `kitty` emitter, with a
   `background_opacity` line only when the rice has an opinion:

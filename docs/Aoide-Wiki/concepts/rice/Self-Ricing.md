@@ -289,7 +289,7 @@ declared rice over the runtime tree — the rsync into `run/qml` and the seed
 into both stage twins — and never reads the mode. Then `strillix-rice-reload`, a
 user unit of the strillix lane, runs `strx reload` in the user manager, before the
 shell: it re-stages the rice `stage/mode.json` names (palette, wallpaper, widget
-bodies, slot map, registry, compositor keywords, terminal colours), or
+bodies, slot map, registry, compositor options, terminal colours), or
 re-routes and re-syncs the routed draft. At login the session starts the unit;
 on a switch the activation restarts it together with the shell. So the shell's
 first frame after either is the staged rice; in `declarative` the reload only
@@ -352,9 +352,9 @@ already authors, as hyprlang variables in `$STRILLIX_ROOT/stage/hyprlock.conf`
 has it. Nothing is pushed: hyprlock reads the file at every lock. On the compositor
 side, `geometry.blurEnabled` switches hyprglass along with Hyprland's
 blur: `plugin:hyprglass:enabled` and `plugin:hyprglass:layers:enabled` are
-live keywords, so a rice with blur off (cadenza) turns the glass off without
-unloading the plugin, and a rice with blur on turns it back on. The BAKE takes
-the same two keys from the same field, so the compositor lane's
+set live through `hl.config`, so a rice with blur off (cadenza) turns the
+glass off without unloading the plugin, and a rice with blur on turns it back
+on. The BAKE takes the same two keys from the same field, so the compositor lane's
 `hyprland.lua` reads glassless for cadenza too — booted and staged agree. A rice with
 no `blurEnabled` opinion sends neither: the `hyprctl reload config-only` every
 live stage runs first has already put the host's glass back, so a no-opinion
@@ -364,7 +364,7 @@ rice staged after cadenza gets its glass back.
 `strillix.theme.polarity` (`"light"`/`"dark"`, beside its palette) is read by the
 stylix lane alone and lands on the [[Self-Ricing#The Rice Loop|gated rebuild]],
 the font tier's posture: GTK/Qt and every Stylix target take the register when
-their theme is built, so no keyword, no file and no emitter call carries it —
+their theme is built, so no compositor option, no file and no emitter call carries it —
 `rice stage` neither applies it nor claims to, and a staged rice cannot flip a
 live desktop's polarity. A rice's committed `theme.json` does carry it beside
 `palette`, and the activation seed copies that document into

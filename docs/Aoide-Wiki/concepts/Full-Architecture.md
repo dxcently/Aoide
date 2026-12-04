@@ -113,7 +113,7 @@ desktop, not through `aoided`'s CLI trunk).
           │              │            │                               │
           ▼              ▼            ▼                               ▼
   $STRILLIX_ROOT/stage/theme.json hyprctl    terminal OSC        hyprland.lua · QML colors ·
-          │              keywords   (color inject)      base16 for every nix app
+          │              eval       (color inject)      base16 for every nix app
           ▼
    Quickshell — ThemeState.qml watches the stage file (hot-reload)
    [[Quickshell]]
@@ -141,7 +141,7 @@ the implemented/stubbed ladder.
 | [[theme]]         | `strillix.theme` (palette + component tiers)   | `/stage/theme.json`; baked dendrites + Stylix   | implemented (v0)                           |
 | [[shellbridge]]      | unix-socket commands; Hyprland IPC             | atomic JSON in `state/stage/` (conducting) + `/stage/` (rice); `hyprctl` dispatch    | implemented (accept loop live: `focuswindow`) |
 | [[Quickshell]]       | `state/stage/*.json` (sessions/hooks/graph/notifications) + `/stage/*.json` (theme/mode)  | widget socket commands; rendered surfaces            | implemented (9 real surfaces)              |
-| [[Hyprland]]         | baked config + `hyprctl` keywords              | IPC event/state socket                              | implemented                                |
+| [[Hyprland]]         | baked config + `hyprctl eval`                  | IPC event/state socket                              | implemented                                |
 | [[Stylix]]           | base16 synthesized from the v0 palette         | themed config for every nix app                     | implemented (stands down on owned surfaces) |
 
 ## The theme seam in detail — one source, two fan-outs, zero drift
@@ -161,7 +161,7 @@ format; [[theme]] (native Rust in `crates/strillix-rice/src/theme/`; commands `l
    theme emit                    rice.nix ──► dendrites + Stylix
    ├─ stage: $STRILLIX_ROOT/stage/theme.json          │   (values baked at nix build)
    │         (atomic write; fully resolved)  ▼
-   ├─ hyprctl: keyword dispatch         every nix-manageable target
+   ├─ hyprctl: hl.config eval           every nix-manageable target
    └─ osc: terminal color inject        GTK/Qt · terminal · editors
              │                          · browser · boot  (needs rebuild)
              ▼

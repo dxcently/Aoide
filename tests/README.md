@@ -22,8 +22,13 @@ what those checks actually test.
   restarted shell take the lock back on its own, swaps in
   `lock-greeter/broken-lockscreen.qml` (does not compile) and
   `lock-greeter/throwing-lockscreen.qml` (never reports ready) to prove the
-  floor, and removes the `strillix-lock` PAM service to prove the lock falls to
-  hyprlock instead of locking the user out. The greeter's own log is read
+  floor, hangs the PAM stack after an answer to prove a hung conversation is
+  cut and started again (and that a second hang hands the lock to hyprlock),
+  and removes the `strillix-lock` PAM service to prove the lock falls to
+  hyprlock instead of locking the user out. It also stages an edited `aubade`
+  and reads the compositor's options back (`hyprctl getoption`) to prove a
+  live stage sets the rice's gaps, border colour, blur and glass over a
+  reload of the bake. The greeter's own log is read
   from its Quickshell instance's log file.
   Screenshots land in the driver's output directory. Requires KVM.
 - `portability.nix` — asserts `packages.aoide-static` is genuinely free of

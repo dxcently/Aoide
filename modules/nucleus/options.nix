@@ -137,7 +137,7 @@ let
   # BAKED ONLY, the `wallpaper` tier's posture rather than geometry's: nothing
   # at runtime reads a face, so there is no `stage/theme.json` twin and no
   # engine schema — the stylix lane is the only reader, and the change lands on
-  # a rebuild. (Geometry rides the stage file because `hyprctl keyword` CAN set
+  # a rebuild. (Geometry rides the stage file because `hyprctl eval` CAN set
   # it live; a terminal cannot be re-faced mid-session.)
   #
   # A rice names `package` as a literal nix value (the `wallpaper` note's

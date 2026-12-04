@@ -264,7 +264,7 @@ defaulting to `null`. A notes file with no `geometry` block behaves exactly
 as before — the compositor lane applies the fallback, not the option
 system. Rides `/stage/theme.json` for live application: `strx rice
 stage` live-applies this tier (plus `window.border`/`borderInactive`) via
-best-effort, guarded `hyprctl` calls (a config reload, then keywords) — see
+best-effort, guarded `hyprctl` calls (a config reload, then one `hl.config` eval) — see
 §4's staged-geometry paragraph — in addition to baking the value at build time into
 `hyprland.lua`. The option set is the rice's AND the host's: a host may set
 any field (a host-wide `blurEnabled = false`, a `terminalOpacity` for one
@@ -272,7 +272,7 @@ rice), and the value the option resolves to is what the baked files carry and
 what the declared twin and `/declared/venue.json` (§4) publish, so a
 re-stage of the declared rice reproduces the bake.
 
-| Key                  | Type          | Fallback | Hyprland keyword       |
+| Key                  | Type          | Fallback | Hyprland option        |
 | --------------------- | ------------- | -------- | ----------------------- |
 | `geometry.gapsOut`    | `nullOr int`  | `8`      | `general:gaps_out`      |
 | `geometry.gapsIn`     | `nullOr int`  | `6`      | `general:gaps_in`       |
@@ -290,23 +290,25 @@ liquid-glass plugin the compositor lane loads), on BOTH fan-outs: the baked
 `hyprland.lua` takes hyprglass's two enable keys (`enabled` and
 `layers.enabled` in its `hg.config` call; `plugin:hyprglass:enabled` and
 `plugin:hyprglass:layers:enabled` by option name) from this same field, and a
-live stage sends them as keywords. So a rice with blur off
-reads glassless whether it booted or was staged, and one with blur on gets it
-back on either path.
+live stage sets them through `hl.config`, behind the guard the bake's own
+hyprglass block uses (`if hl.plugin.hyprglass then … end`), so a host that
+never loaded the plugin still takes the rest of the stage. So a rice with
+blur off reads glassless whether it booted or was staged, and one with blur on
+gets it back on either path.
 
 A live stage resets, then overlays: `strx rice stage` (and every other
 writer that applies a rice to the compositor, `rice mode stage`/`declarative`,
 `rice back` and `strx reload`) first runs `hyprctl reload config-only`, which
-re-reads the host's baked `hyprland.lua`, then sends keywords only for the
-fields the rice has an opinion about. So a field with no opinion shows the
-HOST's baked value, whatever the previous rice or an out-of-band
-`hyprctl keyword` left, and no baked value is copied into cargo. On a host
-whose bake carries the declared rice's geometry, a no-opinion staged rice
+re-reads the host's baked `hyprland.lua`, then sets, in one `hyprctl eval` of
+`hl.config`, only the fields the rice has an opinion about. So a field with no
+opinion shows the HOST's baked value, whatever the previous rice or an
+out-of-band `hyprctl eval` left, and no baked value is copied into cargo. On a
+host whose bake carries the declared rice's geometry, a no-opinion staged rice
 shows that bake, as a booted desktop does. A rice with no `blurEnabled`
-opinion sends neither `decoration:blur:enabled` nor the hyprglass pair, so the
+opinion sets neither `decoration:blur:enabled` nor the hyprglass pair, so the
 glass a blur-off rice turned off does not outlive it.
 
-`terminalOpacity` is the one geometry field that is not a Hyprland keyword:
+`terminalOpacity` is the one geometry field that is not a Hyprland option:
 it is kitty's `background_opacity`, and it is live-side only. A rice with no
 opinion (`null`) shows the HOST's bake, the `background_opacity` in the host's
 kitty.conf; there is no Aoide constant and nothing in cargo copies it. TWO
@@ -1962,11 +1964,11 @@ option system's `"light"`.
 `terminalOpacity`, each `nullOr`).
 Absent means "this rice carries no geometry opinion" (§1's additive-optional
 tier). `strx rice stage` reads it (alongside `window.border`/
-`borderInactive`) to build its best-effort `hyprctl keyword` batch — a missing
-block, or a missing/null field within it, sends no keyword for that field:
-the `hyprctl reload config-only` that precedes the batch (§1) has put the
-host's baked value there. The reload runs even when no keyword resolves, so a
-rice with no window and no geometry block still clears the previous rice's. `terminalOpacity` is not a keyword at all — it rides
+`borderInactive`) to build its best-effort `hl.config` eval — a missing
+block, or a missing/null field within it, sets no option for that field:
+the `hyprctl reload config-only` that precedes the eval (§1) has put the
+host's baked value there. The reload runs even when no option resolves, so a
+rice with no window and no geometry block still clears the previous rice's. `terminalOpacity` is not a Hyprland option at all — it rides
 `/stage/terminal-colors.conf` only when the rice has an opinion, and the
 host's bake shows otherwise. Readers must tolerate both forms.
 

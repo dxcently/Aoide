@@ -25,7 +25,7 @@
 //! Every value is hex-linted before it is written: this file is an
 //! `include` in every new kitty window's config, so a value carrying a
 //! newline would be a second config directive. A non-hex value drops its
-//! line — the same "no opinion" treatment `live::geometry_keywords` gives a
+//! line — the same "no opinion" treatment `live::geometry_options` gives a
 //! non-hex border.
 
 use crate::theme::emit::{EmitError, EmitOpts, EmitOutput, Emitter};
