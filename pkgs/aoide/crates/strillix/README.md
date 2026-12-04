@@ -515,7 +515,7 @@ in `docs/Aoide-Wiki/concepts/cli/Doors-and-Nodes.md`.
   camelCase), and `arg`, when present, is 1 to 64 of `[A-Za-z0-9._-]` and never
   starts with `-`; a name outside those charsets is dropped. The bridge spells
   one line, `strx component <slot> <verb> [arg]`, and runs it through
-  `hyprctl dispatch exec`, as `power lock` does: a provider's action never
+  `hl.dsp.exec_cmd`, as `power lock` does: a provider's action never
   inherits this unit's NoNewPrivileges. The audit line is `component <slot>
   <verb>: spawned` or the spawn error.
 
@@ -598,7 +598,7 @@ window and runs no `hyprctl`: it stores what this module reports.
 | `watch.rs` | `follow_window_events`, `WatchEvent`, `WatchEnd`: the event socket followed for `window watch`; each connect is `aoide_protocol::local_socket::connect_bounded`, `Lost` is emitted once per ended connection, and the backoff waits only before the next connect |
 
 ```
-request socket ──► client.rs ─┬─► focus.rs                      focuswindow, workspace N
+request socket ──► client.rs ─┬─► focus.rs                      hl.dsp.focus: window, workspace
                               ├─► commands/window.rs            window list: one read, audited
                               └─► sweep.rs and terminals.rs read the same snapshot
 event socket   ──► listener.rs ─┬─ closewindow ─────────────────► door ─► session window closed

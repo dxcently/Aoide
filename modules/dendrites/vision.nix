@@ -34,7 +34,7 @@
       # Pointer synthesis for `aoide screen point` ships no package here:
       # `screen::synth` speaks zwlr_virtual_pointer_manager_v1 in-process
       # (CONTRACTS.md §8) — real wl_pointer.motion/button/axis events,
-      # never a cursor warp (hyprctl dispatch movecursor warps — no hover
+      # never a cursor warp (hl.dsp.cursor.move warps — no hover
       # states fire, an agent could never verify one). Live-verified
       # against Hyprland 2026-08-17 (exact landing, click/double-click,
       # one detent per notch, atomic drag, hover delivery); the wlrctl

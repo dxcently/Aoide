@@ -22,7 +22,7 @@
 #
 # IPC socket: exposes the Hyprland IPC socket path for shellbridge to consume.
 # shellbridge uses it to track windows and dispatch focus commands
-# (hyprctl dispatch focuswindow) backing the Terminal-Commander session-jump
+# (hl.dsp.focus through hyprctl dispatch) backing the Terminal-Commander session-jump
 # flow (concepts/Desktop-Architecture).
 #
 # Reading discipline (CONTRACTS.md §1): a paint dendrite reads the dress, the

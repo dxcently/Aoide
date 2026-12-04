@@ -42,7 +42,7 @@ channel's shape: one PTY, one control socket, one gated door per session.
   doors) was never enough to steer anything.
 - **shellbridge's socket is a separate, narrower channel**
   (`strx shellbridge --run`): a `{cmd:"focuswindow",address}` line drives
-  `hyprctl dispatch focuswindow`, so the dock/roster row-click jumps end to
+  `hl.dsp.focus` on that window, so the dock/roster row-click jumps end to
   end through the daemon socket — window-jump only, not injection. Conduct's
   per-session PTY sockets are the standalone injection path. See
   [[shellbridge]].

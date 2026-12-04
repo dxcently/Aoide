@@ -18,7 +18,7 @@ part of the design. (A narrower PTY layer does exist for agent control —
 renders live appearance via `hyprctl`, reading only `strillix.theme` and
 `strillix.layout` like every other paint lane (house rule 5).
 
-shellbridge consumes the Hyprland IPC socket to track windows and dispatch focus commands. The session-jump flow (`hyprctl dispatch focuswindow address:…`) depends on this IPC path.
+shellbridge consumes the Hyprland IPC socket to track windows and dispatch focus commands. The session-jump flow (`hl.dsp.focus({ window = "address:…" })`) depends on this IPC path.
 
 Hyprland is a declared input in Aoide's own flake (`github:hyprwm/Hyprland`), and `yomi-strix` — Aoide's host, templated from [[dxflake]]'s own `yomi-strix` — runs it.
 

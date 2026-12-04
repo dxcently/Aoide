@@ -133,7 +133,7 @@ agent — with **jump by click or keybind**. Full page: [[Terminal-Commander]].
 - Shows: one row per session (agent · repo/cwd · state · elapsed), live from
   `state/stage/*.json`; an `awaiting-input` row can chime or hit the messaging
   bridge.
-- Jump: click → `hyprctl dispatch focuswindow address:…` (one hop); or a
+- Jump: click → `hl.dsp.focus({ window = "address:…" })` (one hop); or a
   [[Hyprland]] keybind to cycle agent terminals / pop the roster.
 - Surfaced as the terminal-commander widget + the real `aoide session
   …` command family.

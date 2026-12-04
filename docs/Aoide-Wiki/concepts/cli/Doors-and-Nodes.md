@@ -150,9 +150,9 @@ strx shellbridge [--run] [--json]
   (the core verbs in `pkgs/aoide/crates/conduct/src/shellbridge.rs`, the desktop
   verbs in `pkgs/aoide/crates/strillix/src/bridge/`): `focuswindow` /
   `focussession` (Hyprland jump via `crate::graph`), `power`
-  (`lock|logout|suspend|hibernate|reboot|shutdown` → `hyprctl dispatch exec
-  "strx lock"` (the compositor runs the locker, so it never inherits this
-  unit's NoNewPrivileges), `hyprctl dispatch exit`, or `systemctl suspend|hibernate|reboot|poweroff`,
+  (`lock|logout|suspend|hibernate|reboot|shutdown` → the compositor's
+  `hl.dsp.exec_cmd("strillix lock")` (so the locker never inherits this
+  unit's NoNewPrivileges), `hl.dsp.exit()`, or `systemctl suspend|hibernate|reboot|poweroff`,
   detached with a reaper thread), `ricemode` (the RICE menu's switch, a closed
   `stage <name>|declarative` whitelist: re-execs `strx rice mode stage <name>` /
   a bare `strx rice mode declarative` with `--json`, waits, then fires a

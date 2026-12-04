@@ -156,14 +156,14 @@ should follow).
 - **`graph link <child> <parent>`** — record a spawned-by edge by setting
   `parentSessionId` on the child's session record. Self-links and cycles are
   rejected (the handler walks the parent chain), exit 1.
-- **`focus_session`** — jump to a session's window via `hyprctl dispatch
-  focuswindow address:…`, the [[Terminal-Commander]] session-jump primitive.
+- **`focus_session`** — jump to a session's window via Hyprland's
+  `hl.dsp.focus`, the [[Terminal-Commander]] session-jump primitive.
   Not a CLI subcommand (`graph focus` is deleted): the [[Conductor-TUI]] and
   [[shellbridge]]'s `focussession` socket verb both call this library
   function directly (`aoide-conduct::graph::window`), so the shellbridge
   socket is the only shell-reachable path left to a session jump. It first
   **verifies the window is alive** through the compositor's client list (`j/clients` on Hyprland's request socket) before
-  dispatching, because `focuswindow` exits 0 even for a vanished window: a
+  dispatching, because hyprctl exits 0 on `hl.dsp.focus` even for a vanished window: a
   gone terminal yields a structured `window-not-found` error with no
   dispatch. Address matching is case- and `0x`-prefix-tolerant (pure,
   unit-tested helpers `normalize_addr` / `window_present`). The full failure
@@ -854,7 +854,7 @@ not built.
 `$AOIDE_STAGE_DIR` absolute-path override so a relocated stage tree relocates
 as a unit, and otherwise fall back to two different default directories
 ("Stage-dir resolution", `CONTRACTS.md §4` — see [[shellbridge]]). The
-`focuswindow` exit-0 ambiguity is resolved by the liveness check above.
+`hl.dsp.focus` exit-0 ambiguity is resolved by the liveness check above.
 Spawn-time parenting is two-layered: a conducted session takes its
 `parentSessionId` at registration (an explicit `--parent`, the
 `hookAncestry` walk or `AOIDE_SESSION_ID`, [[Conductor-Channel]]), and a

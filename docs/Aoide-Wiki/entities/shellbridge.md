@@ -16,7 +16,7 @@ communication routes through shellbridge's socket; Quickshell only reads
 state files and issues socket commands.
 
 A widget click in Quickshell issues a socket command to shellbridge, which
-calls `hyprctl dispatch focuswindow address:…` to bring the target window
+calls `hl.dsp.focus({ window = "address:…" })` to bring the target window
 forward. Claude Code hook states (`Notification`/`Stop`/pre-post tool use)
 post their state through shellbridge, making the connection-state widget in
 the bar a live reflection of the agent's execution phase.
@@ -45,7 +45,7 @@ commands, reading the connector's kernel-truth uid/pid (`SO_PEERCRED`,
 connection outright — fail-closed like the secrets broker's admin gate; a
 cross-uid floor, not a same-uid guarantee (identity lane P-ID3,
 [[Session-Graph]]'s accounting). A `{cmd:"focuswindow", address}` line calls `focus_window`
-(`hyprctl dispatch focuswindow address:…` directly), and `{cmd:"focussession",
+(`hl.dsp.focus` on that address directly), and `{cmd:"focussession",
 sessionId}` calls `focus_session` — resolving the session to its window
 first, the SAME library function (`aoide-conduct::graph::window`) the
 conductor TUI calls to jump on `Enter`. Neither goes through a CLI

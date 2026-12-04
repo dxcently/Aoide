@@ -451,7 +451,7 @@ QtObject {
 
     // ── Command connection ──────────────────────────────────────────────────
     // A Quickshell.Io.Socket: a real unix-domain client. shellbridge reads
-    // newline-delimited JSON and dispatches (e.g. hyprctl focuswindow) — no IPC
+    // newline-delimited JSON and dispatches (e.g. hl.dsp.focus) — no IPC
     // is invented in QML.
     property Component commandFactory: Component {
         Socket {

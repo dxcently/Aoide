@@ -42,7 +42,7 @@ No mako or swaync for popups — dunst holds the notification-delivery role (the
 ## Session jump flow
 
 ```
-widget click → shellbridge unix socket → hyprctl dispatch focuswindow address:…
+widget click → shellbridge unix socket → hl.dsp.focus({ window = "address:…" })
 ```
 
 A click in the bar widget reaches the correct terminal window in one hop, with no polling or secondary lookup. This flow — plus a compositor keybind — backs the [[Terminal-Commander]] widget, the live roster of agent-running terminals.

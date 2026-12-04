@@ -119,7 +119,7 @@ desktop, not through `aoided`'s CLI trunk).
    [[Quickshell]]
       │  ▲
       │  └── reads state/stage/{sessions,hooks,graph}.json (roster + DAG surfaces)
-      └──► widget click → shellbridge socket → hyprctl dispatch focuswindow
+      └──► widget click → shellbridge socket → hyprctl dispatch hl.dsp.focus
                               │
                     ┌─────────┴──────┐
                     │  shellbridge   │ ◄── Hyprland IPC socket ── [[Hyprland]]

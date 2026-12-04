@@ -24,17 +24,20 @@ pub(crate) fn component_arg(s: &str) -> bool {
 }
 
 /// The program and argv that run `strillix component <slot> <verb> [arg]`. It goes
-/// through the compositor (`hyprctl dispatch exec`), as `PowerAction::Lock`
-/// does, and never as this unit's child: NoNewPrivileges is inherited, and a
+/// through the compositor (`hl.dsp.exec_cmd`), as `PowerAction::Lock` does,
+/// and never as this unit's child: NoNewPrivileges is inherited, and a
 /// provider's action may reach a setuid helper. The charsets above make the one
-/// spelled line safe for the compositor's shell.
+/// spelled line safe inside its Lua string and for the compositor's shell.
 pub(crate) fn component_command(slot: &str, verb: &str, arg: Option<&str>) -> (&'static str, Vec<String>) {
     let mut line = format!("strillix component {slot} {verb}");
     if let Some(arg) = arg {
         line.push(' ');
         line.push_str(arg);
     }
-    ("hyprctl", vec!["dispatch".to_string(), "exec".to_string(), line])
+    (
+        "hyprctl",
+        vec!["dispatch".to_string(), format!(r#"hl.dsp.exec_cmd("{line}")"#)],
+    )
 }
 
 #[cfg(test)]
@@ -92,11 +95,23 @@ mod tests {
     fn a_component_call_is_spelled_as_one_line_through_the_compositor() {
         assert_eq!(
             component_command("powermenu", "show", Some("lock")),
-            ("hyprctl", vec!["dispatch".into(), "exec".into(), "strillix component powermenu show lock".into()])
+            (
+                "hyprctl",
+                vec![
+                    "dispatch".into(),
+                    r#"hl.dsp.exec_cmd("strillix component powermenu show lock")"#.into()
+                ]
+            )
         );
         assert_eq!(
             component_command("dock", "toggle", None),
-            ("hyprctl", vec!["dispatch".into(), "exec".into(), "strillix component dock toggle".into()])
+            (
+                "hyprctl",
+                vec![
+                    "dispatch".into(),
+                    r#"hl.dsp.exec_cmd("strillix component dock toggle")"#.into()
+                ]
+            )
         );
     }
 }

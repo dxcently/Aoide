@@ -174,7 +174,7 @@ pub fn register(r: &mut Registry) {
     ));
     r.insert(cmd!(
         path: ["screen", "point", "restore"],
-        summary: "Warp the cursor back to the position last saved by `screen point save` (hyprctl dispatch movecursor — a warp is fine here: it's returning to a known spot, not synthesizing a human gesture).",
+        summary: "Warp the cursor back to the position last saved by `screen point save` (hl.dsp.cursor.move — a warp is fine here: it's returning to a known spot, not synthesizing a human gesture).",
         args: [],
         flags: [],
         gated: false,

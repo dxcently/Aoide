@@ -324,10 +324,10 @@ fn run_hyprctl_json<T: serde::de::DeserializeOwned>(args: &[&str]) -> Result<T, 
 // ── Dispatch: the one WARP call (khoa, Phase 2 of the `screen` command family)
 //
 // Everything above this section is a `hyprctl -j` QUERY (read-only, typed
-// JSON out). `dispatch movecursor` is different in kind: it MUTATES the
+// JSON out). `hl.dsp.cursor.move` is different in kind: it MUTATES the
 // cursor and prints nothing meaningful to parse, so it doesn't fit
 // [`run_hyprctl_json`]'s "spawn, then deserialize stdout as T" shape — a
-// sibling classify/spawn pair, [`classify_dispatch`]/[`run_hyprctl_dispatch`],
+// sibling classify/spawn pair, [`classify_dispatch`]/[`dispatch_movecursor`],
 // mirrors that shape's spirit (judge a finished invocation; only the spawn
 // site is untested) without forcing a `T = ()` shim through the JSON path.
 //
@@ -343,14 +343,14 @@ fn run_hyprctl_json<T: serde::de::DeserializeOwned>(args: &[&str]) -> Result<T, 
 // explicit).
 
 /// Judge one FINISHED `hyprctl dispatch <...>` invocation — pure, unit
-/// tested. Unlike [`classify_json`], there is no stdout to parse: a
-/// dispatch's only meaningful signal is its exit status, so success is
-/// simply `exited_ok`.
-fn classify_dispatch(exited_ok: bool, stderr: &str) -> Result<(), String> {
+/// tested. Unlike [`classify_json`], there is no JSON to parse: success is
+/// simply `exited_ok`, and a failure carries hyprctl's reply, which is where
+/// Hyprland 0.57 writes its `error:` line.
+fn classify_dispatch(exited_ok: bool, reply: &str) -> Result<(), String> {
     if exited_ok {
         return Ok(());
     }
-    let said = stderr.trim();
+    let said = reply.trim();
     Err(if said.is_empty() {
         "hyprctl dispatch exited nonzero with no message".to_string()
     } else {
@@ -358,17 +358,17 @@ fn classify_dispatch(exited_ok: bool, stderr: &str) -> Result<(), String> {
     })
 }
 
-/// `hyprctl dispatch movecursor X Y`. The only caller is `screen point
+/// Warp the cursor to X Y with `hl.dsp.cursor.move`. The only caller is `screen point
 /// restore`. NOT unit-tested (spawns a real process) — the pure
 /// [`classify_dispatch`] it delegates to is; same split every other real
 /// spawn site in this module already uses.
 pub fn dispatch_movecursor(x: i64, y: i64) -> Result<(), HyprError> {
     match std::process::Command::new("hyprctl")
-        .args(["dispatch", "movecursor", &x.to_string(), &y.to_string()])
+        .args(["dispatch", &format!("hl.dsp.cursor.move({{ x = {x}, y = {y} }})")])
         .output()
     {
         Err(e) => Err(HyprError::Unavailable(e.to_string())),
-        Ok(out) => classify_dispatch(out.status.success(), &String::from_utf8_lossy(&out.stderr))
+        Ok(out) => classify_dispatch(out.status.success(), &String::from_utf8_lossy(&out.stdout))
             .map_err(HyprError::Failed),
     }
 }
@@ -901,22 +901,21 @@ mod tests {
     // ── classify_dispatch (screen point restore's WARP call) ─────────────
 
     #[test]
-    fn classify_dispatch_success_ignores_stdout_entirely() {
-        // A dispatch's only signal is exit status — unlike classify_json,
-        // there is no stdout shape to check at all.
-        assert_eq!(classify_dispatch(true, ""), Ok(()));
+    fn classify_dispatch_success_ignores_the_reply() {
+        // Success is the exit status alone: an `ok` reply needs no reading.
+        assert_eq!(classify_dispatch(true, "ok"), Ok(()));
     }
 
     #[test]
-    fn classify_dispatch_nonzero_with_stderr_carries_the_message() {
+    fn classify_dispatch_nonzero_carries_the_reply() {
         assert_eq!(
-            classify_dispatch(false, "invalid cursor position"),
-            Err("invalid cursor position".to_string())
+            classify_dispatch(false, "error: hl.cursor.move: expected a table { x, y }\n"),
+            Err("error: hl.cursor.move: expected a table { x, y }".to_string())
         );
     }
 
     #[test]
-    fn classify_dispatch_nonzero_with_no_stderr_still_explains_itself() {
+    fn classify_dispatch_nonzero_with_no_reply_still_explains_itself() {
         assert_eq!(
             classify_dispatch(false, ""),
             Err("hyprctl dispatch exited nonzero with no message".to_string())

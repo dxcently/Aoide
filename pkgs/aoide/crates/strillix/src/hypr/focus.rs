@@ -62,8 +62,8 @@ pub struct FocusError {
 /// The shared verify-then-dispatch used by BOTH the `strillix focus session`
 /// verb (run through the AOIDE_FOCUS_CMD wrapper, which the conductor's Enter
 /// key runs) and the bridge's socket loop (a widget click).
-/// `hyprctl dispatch focuswindow` exits 0 even when the target window is
-/// already gone, so we first list live clients (`hyprctl clients -j`) and
+/// Hyprland only warns, and hyprctl exits 0, when `hl.dsp.focus`'s target
+/// window is already gone, so we first list live clients (`hyprctl clients -j`) and
 /// confirm the address is actually present before dispatching — a vanished
 /// terminal is a `window-not-found` error, not a silent no-op. Returns
 /// `Ok(())` only on a dispatched focus; every failure (empty address,
@@ -79,7 +79,7 @@ pub fn focus_window(addr: &str) -> Result<(), FocusError> {
         });
     }
 
-    // Verify the window exists before dispatching: focuswindow can't tell us.
+    // Verify the window exists before dispatching: hl.dsp.focus can't tell us.
     let clients: Vec<Value> = match std::process::Command::new("hyprctl")
         .args(["clients", "-j"])
         .output()
@@ -113,9 +113,9 @@ pub fn focus_window(addr: &str) -> Result<(), FocusError> {
         });
     }
 
-    let dispatch = format!("address:{addr}");
+    let dispatch = format!(r#"hl.dsp.focus({{ window = "address:{addr}" }})"#);
     match std::process::Command::new("hyprctl")
-        .args(["dispatch", "focuswindow", &dispatch])
+        .args(["dispatch", &dispatch])
         .output()
     {
         Err(e) => Err(FocusError {
@@ -173,7 +173,7 @@ pub fn focus_session(id: &str) -> Result<(), FocusError> {
         };
         return Err(FocusError { reason, message });
     }
-    // Prefer the exact window — focuswindow also brings its workspace forward.
+    // Prefer the exact window — hl.dsp.focus also brings its workspace forward.
     if let Some(window) = data.get("windowAddress").and_then(Value::as_str).filter(|w| !w.trim().is_empty()) {
         return focus_window(window);
     }
@@ -188,13 +188,13 @@ pub fn focus_session(id: &str) -> Result<(), FocusError> {
     })
 }
 
-/// Switch to a Hyprland workspace by numeric id (`hyprctl dispatch workspace
-/// <id>`) — the fallback jump for a session whose window address isn't resolved
+/// Switch to a Hyprland workspace by numeric id (`hl.dsp.focus` with a
+/// `workspace`) — the fallback jump for a session whose window address isn't resolved
 /// yet but whose workspace is known. Structured `Err` on a missing/failed
 /// hyprctl; never panics.
 pub fn focus_workspace(ws: i64) -> Result<(), FocusError> {
     match std::process::Command::new("hyprctl")
-        .args(["dispatch", "workspace", &ws.to_string()])
+        .args(["dispatch", &format!("hl.dsp.focus({{ workspace = {ws} }})")])
         .output()
     {
         Err(e) => Err(FocusError {
@@ -204,7 +204,7 @@ pub fn focus_workspace(ws: i64) -> Result<(), FocusError> {
         Ok(out) if !out.status.success() => Err(FocusError {
             reason: "hyprctl-failed",
             message: format!(
-                "hyprctl dispatch workspace failed (exit {:?})",
+                "hyprctl workspace dispatch failed (exit {:?})",
                 out.status.code()
             ),
         }),

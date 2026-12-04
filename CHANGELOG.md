@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Strillix's compositor calls reach Hyprland 0.57
+
+- Hyprland 0.57 runs `hyprctl dispatch <text>` as the Lua call `hl.dispatch(<text>)`, so every dispatch Strillix still spelled the hyprlang way was answered with an error and did nothing: the power menu's Lock and Logout, a widget's `component` call through the bridge, the session and window jumps and their workspace fallback, `strx preview`'s window placement and `screen point restore`'s cursor warp. Each now dispatches an `hl.dsp` call (`exec_cmd`, `exit`, `focus`, `window.float`/`resize`/`move`/`center`, `cursor.move`), and `screen point restore` reports the error text Hyprland gives.
+- `strx preview` centres the canvas by its address when it cannot read the focused monitor; it used to centre the focused window, which is the terminal that launched it.
+
 ### Live stages reach Hyprland 0.57
 
 - Hyprland 0.57 has no `keyword` request, and `hyprctl --batch` exits 0 whatever its requests answer, so on 0.57 a live stage (`rice stage`, `rice mode stage` and `declarative`, `rice back`, `strx reload`) put the host's bake back and then set nothing — no rice's gaps, border colours, rounding, blur or glass reached the compositor — while its envelope said `applied`. A stage now sets the rice's options through one `hyprctl eval` of `hl.config` after the reload, with hyprglass's two enable keys behind the guard the bake uses (`if hl.plugin.hyprglass then … end`), and a call counts as applied only when hyprctl exits 0 and the compositor answers `ok`. A loaded hyprglass that refuses its own keys now reports the stage as `best-effort: hyprctl reported an error`, where the old glass batch had its own line; the borders, gaps and blur still apply, since they are set first.

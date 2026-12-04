@@ -1886,11 +1886,15 @@ fn best_effort_float(canvas_pid: u32) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
         if let Some(addr) = find_client_address(Some(canvas_pid)) {
+            let window = format!(r#"window = "address:{addr}""#);
             let _ = Command::new("hyprctl")
-                .args(["dispatch", "setfloating", &format!("address:{addr}")])
+                .args([
+                    "dispatch",
+                    &format!(r#"hl.dsp.window.float({{ action = "enable", {window} }})"#),
+                ])
                 .status();
-            // Size to the focused monitor, then place by address: `centerwindow`
-            // acts on the FOCUSED window, which is the launching terminal.
+            // Size to the focused monitor and move the canvas to its centre;
+            // with no monitor to read, centre the canvas by its address.
             let (w, h, at) = match focused_monitor_dims() {
                 Some((mx, my, mw, mh)) => {
                     let (w, h) = if mw < 1400 {
@@ -1905,8 +1909,7 @@ fn best_effort_float(canvas_pid: u32) {
             let _ = Command::new("hyprctl")
                 .args([
                     "dispatch",
-                    "resizewindowpixel",
-                    &format!("exact {w} {h},address:{addr}"),
+                    &format!("hl.dsp.window.resize({{ x = {w}, y = {h}, {window} }})"),
                 ])
                 .status();
             match at {
@@ -1914,14 +1917,13 @@ fn best_effort_float(canvas_pid: u32) {
                     let _ = Command::new("hyprctl")
                         .args([
                             "dispatch",
-                            "movewindowpixel",
-                            &format!("exact {x} {y},address:{addr}"),
+                            &format!("hl.dsp.window.move({{ x = {x}, y = {y}, {window} }})"),
                         ])
                         .status();
                 }
                 None => {
                     let _ = Command::new("hyprctl")
-                        .args(["dispatch", "centerwindow"])
+                        .args(["dispatch", &format!("hl.dsp.window.center({{ {window} }})")])
                         .status();
                 }
             }

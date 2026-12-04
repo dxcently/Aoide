@@ -78,8 +78,8 @@ mod tests {
         assert_eq!(o.message, "focused session 4f2a");
     }
 
-    /// A window the compositor no longer lists is refused, not dispatched: `focuswindow` exits 0 even
-    /// for a window that is gone, so the listing is the only check there is.
+    /// A window the compositor no longer lists is refused, not dispatched: hyprctl exits 0 on
+    /// `hl.dsp.focus` even for a window that is gone, so the listing is the only check there is.
     #[test]
     fn the_verb_refuses_a_window_the_compositor_no_longer_has() {
         let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());

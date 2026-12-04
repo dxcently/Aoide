@@ -17,7 +17,7 @@
 #     Quickshell hot-reload never reads a torn file (CONTRACTS.md §4).
 #
 # Session-jump flow (Terminal Commander, concepts/Terminal-Commander.md):
-#   widget click → shellbridge unix socket → hyprctl dispatch focuswindow address:…
+#   widget click → shellbridge unix socket → hl.dsp.focus({ window = "address:…" })
 #
 # Terminal list: the window listener writes every terminal window to
 # $STRILLIX_ROOT/stage/terminals.json (CONTRACTS.md §4).
@@ -227,7 +227,7 @@ lib.mkIf config.strillix.enable {
   #     {
   #       "sessionId":     "string — claude-CLI session identifier",
   #       "agent":         "string — 'claude' | 'melete-run' | …",
-  #       "windowAddress": "string — Hyprland window address for focuswindow dispatch",
+  #       "windowAddress": "string — Hyprland window address for the hl.dsp.focus dispatch",
   #       "cwd":           "string — working directory / repo path",
   #       "state":         "string — 'running' | 'awaiting-input' | 'idle' | 'done'",
   #       "startedAt":     "ISO-8601 timestamp",

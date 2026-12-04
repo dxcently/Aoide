@@ -21,8 +21,8 @@ CONTRACTS.md §8.
 Boundaries:
 
 - **Compositor queries and the one warp** shell out to `hyprctl -j
-  <monitors|cursorpos|activeworkspace|clients|layers>` and `hyprctl dispatch
-  movecursor X Y` (`screen/hypr.rs`). hyprctl failure surfaces as
+  <monitors|cursorpos|activeworkspace|clients|layers>` and `hyprctl dispatch`
+  of `hl.dsp.cursor.move` (`screen/hypr.rs`). hyprctl failure surfaces as
   `data.reason` `hyprctl-unavailable` / `hyprctl-failed`.
 - **Pixel acquisition** shells out to `grim` (`-g "X,Y WxH" -t <fmt> [-q N]
   -s <scale> [-c] <dest>`); region picking shells out to `slurp`
@@ -248,7 +248,7 @@ strx screen point restore [--json]
 - **Reads:** `state/pointer-pos.json`; `hyprctl cursorpos` after the warp.
 - **Output:** ok → `"restored to <x>,<y> (wanted <x>,<y>)"`; data `{x, y,
   wanted: {x, y}}`.
-- **Pipes to:** spawns `hyprctl dispatch movecursor <x> <y>` — a warp, not
+- **Pipes to:** spawns `hyprctl dispatch` of `hl.dsp.cursor.move` — a warp, not
   synthesis (returning to a known spot doesn't need to fake a gesture).
 - **Notes:** missing file → exit 1, `pointer-nothing-saved`; unparseable file
   → exit 1, `pointer-state-corrupt`. Writes nothing.

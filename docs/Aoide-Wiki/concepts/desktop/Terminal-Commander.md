@@ -158,7 +158,7 @@ so the widget need only *tell the bar which workspace to preview* — no
 Two ways to reach a terminal, both one hop:
 
 ```
- click a row  ─►  shellbridge unix socket  ─►  hyprctl dispatch focuswindow address:…
+ click a row  ─►  shellbridge unix socket  ─►  hl.dsp.focus({ window = "address:…" })
  keybind      ─►  focus next/prev agent terminal  (or open the roster for quick-select)
 ```
 

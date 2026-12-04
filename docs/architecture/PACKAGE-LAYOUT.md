@@ -246,8 +246,8 @@ this is structure, not features.
   Rust binary today — by deliberate house policy (rebuild is user-gated, no
   self-updaters; see `AGENTS.md`). What host effect does exist is narrow and
   explicitly user-triggered, never autonomous: `shellbridge`'s power actions
-  (`systemctl suspend`/`hibernate`/`reboot`/`poweroff`, `hyprctl dispatch
-  exit`, fired only by a UI button press) and, inside the ricing surface
+  (`systemctl suspend`/`hibernate`/`reboot`/`poweroff`, `hl.dsp.exit()`,
+  fired only by a UI button press) and, inside the ricing surface
   itself, one env-guarded `hyprctl` call in `rice::live` — none of it reaches
   `nixos-rebuild`, `switch`, or service *installation*, the shape
   `management`'s charter actually names. The env-guarded `hyprctl` call

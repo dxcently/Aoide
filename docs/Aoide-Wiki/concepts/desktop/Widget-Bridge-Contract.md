@@ -205,7 +205,7 @@ Both are pure views of the same `sessions.json`, but they read it differently:
 
 A roster row-click sends `{cmd:"focussession", sessionId}`; the DAEMON resolves
 the id to the session's `windowAddress` (and focuses it, which also brings its
-workspace forward), or falls back to `hyprctl dispatch workspace` when the address
+workspace forward), or falls back to `hl.dsp.focus` on its workspace when the address
 is not resolved yet. The widget sends only the sessionId it already holds — never
 a stale or empty address. (The bare `focuswindow` command remains for a window with
 no session id.)

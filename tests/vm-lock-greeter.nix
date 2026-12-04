@@ -105,7 +105,10 @@ let
         aoide.user = "khoa";
         nixpkgs.hostPlatform = system;
 
-        environment.systemPackages = [ pkgs.jq ];
+        environment.systemPackages = [
+          pkgs.jq
+          pkgs.socat
+        ];
 
         # A real GPU device, so cage and Hyprland have a DRM node to paint on.
         virtualisation.qemu.options = [
@@ -356,6 +359,17 @@ pkgs.testers.runNixOSTest {
 
     with subtest("face: SUPER+ESCAPE locks through strillix lock"):
         face.send_key("meta_l-esc")
+        wait_hint(face, "yes")
+        face.sleep(2)
+        face.send_chars("test\n")
+        wait_hint(face, "no")
+
+    with subtest("face: the powermenu's lock reaches strillix lock through the compositor"):
+        # The powermenu's Lock sends this line. The bridge has the compositor run
+        # strillix lock (hl.dsp.exec_cmd), so the locker does not inherit the bridge
+        # unit's NoNewPrivileges, which would break PAM's setuid helper and the unlock.
+        sock = f"/run/user/{uid(face)}/strillix/bridge.sock"
+        as_khoa(face, f"echo '{{\"cmd\":\"power\",\"action\":\"lock\"}}' | socat - UNIX-CONNECT:{sock}")
         wait_hint(face, "yes")
         face.sleep(2)
         face.send_chars("test\n")
