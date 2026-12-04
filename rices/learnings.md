@@ -250,3 +250,19 @@ in git; `git log --follow -- rices/default/` finds it.
   workspace by name to the same object `Hyprland.workspaces` holds, so
   `t.workspace !== w` picks the right one. `w.id < 0` still tells a drawer
   from a numbered row, but every drawer has the same id.
+
+## Dispatch text is a Lua call (barcarolle's drawers and jumps, 2026-12-04)
+
+- **Hand `Hyprland.dispatch` an `hl.dsp` call, never a dispatcher line.**
+  Hyprland 0.57 runs the text as `return hl.dispatch(<text>)`, so
+  `togglespecialworkspace scratch` or `workspace 4` is a Lua syntax error:
+  the click does nothing, and the only trace is Quickshell's warning in the
+  journal. The calls the bar and the dock make are
+  `hl.dsp.workspace.toggle_special(name)` with the bare name (Hyprland
+  adds `special:` itself), `hl.dsp.focus({ monitor = name })` and
+  `hl.dsp.focus({ workspace = n })`. A name goes into the text through
+  `JSON.stringify`, the quoting nixpkgs' `toLua` gives each string it
+  writes into the generated `hyprland.lua`. `ws.activate()` needs none of
+  this: Quickshell writes the Lua itself. A window is focused through the
+  bridge's `focusWindow`, which checks that the window is still there
+  before it dispatches.

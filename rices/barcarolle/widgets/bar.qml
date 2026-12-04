@@ -817,7 +817,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: Hyprland.dispatch("togglespecialworkspace " + dr.m.name)
+            onClicked: Hyprland.dispatch("hl.dsp.workspace.toggle_special(" + JSON.stringify(dr.m.name) + ")")
         }
     }
 
@@ -1566,8 +1566,8 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         var n = root.nextEmpty()
-                        if (win.screen) Hyprland.dispatch("focusmonitor " + win.screen.name)
-                        Hyprland.dispatch("workspace " + n)
+                        if (win.screen) Hyprland.dispatch("hl.dsp.focus({ monitor = " + JSON.stringify(win.screen.name) + " })")
+                        Hyprland.dispatch("hl.dsp.focus({ workspace = " + n + " })")
                     }
                 }
             }
@@ -1795,7 +1795,7 @@ Item {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        Hyprland.dispatch("focuswindow address:0x" + root.bare(row.modelData.address))
+                                        root.bridge.focusWindow("0x" + root.bare(row.modelData.address))
                                         win.hotBtn = null
                                         win.hotId = -1
                                     }

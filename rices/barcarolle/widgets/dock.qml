@@ -236,7 +236,7 @@ PanelWindow {
     }
     function jump(ws) {
         if (ws === null) return
-        Hyprland.dispatch("workspace " + ws)
+        Hyprland.dispatch("hl.dsp.focus({ workspace = " + ws + " })")
         root.hide()
     }
     function recheck() {
