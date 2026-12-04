@@ -34,14 +34,18 @@ Every slot below is hosted by one of three anchors:
   shellbridge action (power included) is reachable from a locked screen.
   The host starts its PAM conversation before it asks for the lock: one that
   cannot start (no `/etc/pam.d/strillix-lock`) means the host does not lock
-  (`ipc call lock lock` answers `false`) and `strx lock` runs hyprlock. A
-  conversation that fails while locked (a PAM error, not a wrong password)
-  or cannot restart hands the held lock to hyprlock (`strx lock
-  --hyprlock`, in its own `systemd-run --user --scope` so hyprlock outlives
-  the shell), and the host lets go of its own only once hyprlock holds
-  it, so the session never shows unlocked; the shell then quits and its
-  unit restarts it, since Quickshell 0.3.1 cannot lock again in a process
-  whose lock was let go while held.
+  (`ipc call lock lock` answers `false`) and `strx lock` runs hyprlock. One
+  that takes an answer and then says nothing for 15 s is hung (Quickshell
+  runs PAM in a fork of its own multi-threaded process, and that child can
+  block for good), so the host kills it and starts a fresh one. A
+  conversation that fails while locked (a PAM error, not a wrong password),
+  cannot restart, or is cut a second time with no result in between hands
+  the held lock to hyprlock (`strx lock --hyprlock`, in its own
+  `systemd-run --user --scope` so hyprlock outlives the shell), and the
+  host lets go of its own only once hyprlock holds it, so the session
+  never shows unlocked; the shell then quits and its unit restarts it,
+  since Quickshell 0.3.1 cannot lock again in a process whose lock was let
+  go while held.
   `strx lock` is its only entry, and the host itself, which re-locks at
   start while `LockedHint` is still `yes` (a crashed shell's lock, taken
   back).

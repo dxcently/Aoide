@@ -173,6 +173,18 @@ pkgs.testers.runNixOSTest {
     def pam_failures(m, service):
         return int(m.succeed(f"journalctl -b --no-pager | grep -c 'pam_unix({service}:auth): authentication failure' || true").strip())
 
+    def pam_timeouts(m):
+        return int(m.succeed("journalctl -b --no-pager | grep -c 'PAM conversation did not answer within' || true").strip())
+
+    # A strillix-lock stack that takes an answer and never follows it up, as
+    # when Quickshell's PAM child hangs: pam_exec's sleep never returns. The
+    # real stack waits in strillix-lock.orig.
+    def hang_pam(m):
+        m.succeed(
+            "mv /etc/pam.d/strillix-lock /etc/pam.d/strillix-lock.orig; "
+            "printf 'auth required pam_unix.so\nauth required pam_exec.so /run/current-system/sw/bin/sleep 600\naccount required pam_unix.so\n' > /etc/pam.d/strillix-lock"
+        )
+
     def strillix_lock(m):
         out = as_khoa(m, "strillix lock --json")
         return json.loads(out)
@@ -323,8 +335,15 @@ pkgs.testers.runNixOSTest {
 
     with subtest("face: the lock refuses a wrong password, then unlocks"):
         before = pam_failures(face, "strillix-lock")
+        timeouts = pam_timeouts(face)
         face.send_chars("wrong-password\n")
-        face.wait_until_succeeds(f"test $(journalctl -b --no-pager | grep -c 'pam_unix(strillix-lock:auth): authentication failure') -gt {before}", timeout=30)
+        # Quickshell's PAM child can hang before pam_unix logs the refusal;
+        # the host then cuts the conversation and starts a fresh one.
+        face.wait_until_succeeds(
+            f"test $(journalctl -b --no-pager | grep -c 'pam_unix(strillix-lock:auth): authentication failure') -gt {before}"
+            f" || test $(journalctl -b --no-pager | grep -c 'PAM conversation did not answer within') -gt {timeouts}",
+            timeout=30,
+        )
         face.sleep(2)
         assert locked_hint(face) == "yes", "a wrong password unlocked the session"
         assert lock_secure(face) == "true", "a wrong password released the shell's lock"
@@ -341,6 +360,52 @@ pkgs.testers.runNixOSTest {
         face.sleep(2)
         face.send_chars("test\n")
         wait_hint(face, "no")
+
+    with subtest("face: a conversation that hangs after an answer starts again, then unlocks"):
+        hang_pam(face)
+        timeouts = pam_timeouts(face)
+        watch_locked(face)
+        o = strillix_lock(face)
+        assert o["data"]["locker"] == "shell", f"strillix lock used {o}"
+        wait_hint(face, "yes")
+        face.sleep(2)
+        face.send_chars("test\n")
+        # The fresh conversation reads the real stack.
+        face.succeed("mv /etc/pam.d/strillix-lock.orig /etc/pam.d/strillix-lock")
+        face.wait_until_succeeds(f"test $(journalctl -b --no-pager | grep -c 'PAM conversation did not answer within') -gt {timeouts}", timeout=40)
+        face.sleep(2)
+        assert locked_hint(face) == "yes", "a conversation that never answered unlocked the session"
+        assert lock_secure(face) == "true", "a conversation that never answered released the shell's lock"
+        assert hypr_locked(face), "a conversation that never answered released the compositor's lock"
+        face.screenshot("06b-lock-timed-out")
+        face.send_chars("test\n")
+        wait_hint(face, "no")
+        assert_never_unlocked(face)
+
+    with subtest("face: a fresh conversation that hangs too hands the held lock to hyprlock"):
+        hang_pam(face)
+        timeouts = pam_timeouts(face)
+        watch_locked(face)
+        o = strillix_lock(face)
+        assert o["data"]["locker"] == "shell", f"strillix lock used {o}"
+        wait_hint(face, "yes")
+        face.sleep(2)
+        face.send_chars("test\n")
+        face.wait_until_succeeds(f"test $(journalctl -b --no-pager | grep -c 'PAM conversation did not answer within') -gt {timeouts}", timeout=40)
+        face.sleep(2)
+        # The stack still hangs, so the fresh conversation is cut too.
+        face.send_chars("test\n")
+        face.wait_until_succeeds("journalctl -b --no-pager | grep -q 'a fresh conversation did not answer either'", timeout=40)
+        face.wait_until_succeeds(hyprlock_running, timeout=30)
+        wait_hypr_locked(face, True)
+        face.succeed("mv /etc/pam.d/strillix-lock.orig /etc/pam.d/strillix-lock")
+        face.sleep(10)
+        face.screenshot("06c-lock-timed-out-twice")
+        face.send_chars("test\n")
+        face.wait_until_fails(hyprlock_running, timeout=30)
+        wait_hypr_locked(face, False)
+        assert_never_unlocked(face)
+        wait_shell(face)
 
     with subtest("face: a crashed shell leaves the session locked, and the restarted shell takes it back"):
         o = strillix_lock(face)

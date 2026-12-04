@@ -18,7 +18,17 @@
 // `false` and `strillix lock` runs hyprlock — never a screen that nothing can
 // open. A lock the compositor denies aborts the conversation. After a
 // refused password (a plain `Failed`, or `MaxTries`) the conversation
-// restarts once the old one reports itself inactive.
+// restarts once the old one reports itself inactive. A conversation that
+// takes an answer and then reports nothing, neither a message nor a
+// result, within `pamAnswerMs` is hung: Quickshell runs PAM in a `fork` of
+// this multi-threaded process with no `exec`, and that child can block for
+// good. The host aborts it, which kills the child, and starts a fresh one,
+// telling the face to try again. If the fresh one is cut too, with no
+// result in between, the host hands the lock to hyprlock (below), so a
+// backend that always stays silent longer (an unreachable directory
+// server) is not cut forever. 15 s: pam_unix's fail delay is 2 s, and any
+// message stops the clock. A hang with no answer waiting, before the first
+// prompt or after a later message, is not caught.
 //
 // A PAM stack that starts but then fails (`onError`: a module that will not
 // load, a broken stack) cannot open the lock, so the host hands it over:
@@ -32,9 +42,9 @@
 // `destroy`, not `unlock_and_destroy`, which leaves hyprlock's lock
 // standing), then quits so the unit restarts a fresh shell: Quickshell 0.3.1
 // cannot take a second lock in a process whose lock was destroyed held. A
-// conversation that cannot restart while locked is handed over the same way.
-// If hyprlock cannot take it either, the host keeps the lock: closed, never
-// open.
+// conversation that cannot restart while locked, or that is cut a second
+// time with no result in between, is handed over the same way. If hyprlock
+// cannot take it either, the host keeps the lock: closed, never open.
 //
 // The face receives the universal `theme`, `bridge` as null — no shellbridge
 // behind a locked screen, so no power or other action reaches the bridge from
@@ -87,6 +97,7 @@ Scope {
 
     readonly property string faceSlot: "lockscreen"
     readonly property int faceReadyMs: 3000
+    readonly property int pamAnswerMs: 15000
     readonly property string faceSource:
         stagingEngine.has(theme.riceName, faceSlot) ? stagingEngine.source(theme.riceName, faceSlot) : ""
 
@@ -113,6 +124,7 @@ Scope {
 
     property bool _failed: false
     property bool _pamAgain: false
+    property bool _timedOut: false
 
     // The current session lock; replaced after a hand-over.
     readonly property var sessionLock: lockLoader.item
@@ -130,6 +142,7 @@ Scope {
         auth.busy = false
         root._failed = false
         root._pamAgain = false
+        root._timedOut = false
         if (pam.active) pam.abort()
         if (!pam.start()) {
             console.warn("[strillix/lockhost] the strillix-lock PAM conversation cannot start; not locking")
@@ -160,6 +173,7 @@ Scope {
         if (root._handingOver) return
         root._handingOver = true
         root._pamAgain = false
+        root._timedOut = false
         if (pam.active) pam.abort()
         console.warn("[strillix/lockhost] PAM failed while locked (" + why + "); handing the lock to hyprlock")
         root._sync("Authentication is unavailable here; hyprlock is taking over.", true)
@@ -247,6 +261,7 @@ Scope {
         }
         onCompleted: result => {
             auth.busy = false
+            root._timedOut = false
             if (result === PamResult.Success) {
                 auth.message = ""
                 auth.responseRequired = false
@@ -267,6 +282,23 @@ Scope {
         onError: err => {
             auth.busy = false
             if (sessionLock && sessionLock.locked) root._handOver(PamError.toString(err))
+        }
+    }
+
+    property Timer _pamWatch: Timer {
+        interval: root.pamAnswerMs
+        running: auth.busy && pam.active
+        onTriggered: {
+            console.warn("[strillix/lockhost] the PAM conversation did not answer within", interval, "ms")
+            if (root._timedOut) {
+                root._handOver("a fresh conversation did not answer either")
+                return
+            }
+            root._timedOut = true
+            pam.abort()
+            root._sync("Authentication timed out; try again.", true)
+            root._failed = true
+            root._restartPam()
         }
     }
 

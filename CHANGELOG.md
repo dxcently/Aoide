@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### A hung lock conversation starts again
+
+- Quickshell runs the lock's PAM conversation in a fork of the shell with no exec, and that child can hang after an answer. The lock's VM test caught it once, after a refused password: the lock waited for a result that never came, with the floor's field disabled and a face's answers going nowhere, so nothing on the lock screen could open the session. A conversation that says nothing for 15 s after an answer is now killed and started again, and the face is told to try again. A second such cut with no result in between hands the lock to hyprlock, as a conversation that cannot start again already does, so a backend that always stays silent longer than that, such as an unreachable directory server or a fail delay over 15 s, ends up on hyprlock rather than cut forever. Any PAM message stops the clock; a hang before the first prompt, or after a later message, is not caught.
+
 ### The compositor writes hyprland.lua
 
 - Hyprland 0.57 reads only `hyprland.lua`, and the compositor lanes wrote `hyprland.conf`, so a session started on Hyprland's stock config: none of the lanes' binds, look, layer rules or monitors applied, `hyprland-session.target` never started, and with it neither did Quickshell. The look (`compositor`), the behaviour (`hyprland`) and the `screenshot` binds now write home-manager's `wayland.windowManager.hyprland.settings` with `configType = "lua"`; the writers merge by key instead of concatenating in a set order, and the one raw-Lua block left is hyprglass's own config.
