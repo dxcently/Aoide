@@ -557,7 +557,7 @@ static TRACE_READERS: std::sync::atomic::AtomicUsize =
 /// is testable without racing the process-wide pool.
 fn take_slot(free: &std::sync::atomic::AtomicUsize, _cap: usize) -> bool {
     use std::sync::atomic::Ordering;
-    free.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+    free.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
         if n > 0 { Some(n - 1) } else { None }
     })
     .is_ok()
@@ -566,7 +566,7 @@ fn take_slot(free: &std::sync::atomic::AtomicUsize, _cap: usize) -> bool {
 /// Hand one slot back.
 fn release_slot(free: &std::sync::atomic::AtomicUsize, cap: usize) {
     use std::sync::atomic::Ordering;
-    let _ = free.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some((n + 1).min(cap)));
+    let _ = free.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some((n + 1).min(cap)));
 }
 
 /// One outstanding-reader slot, moved INTO the reader thread so it drops when

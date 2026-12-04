@@ -389,7 +389,7 @@ fn block_verdict(
         s.state != "done"
             && (s.session_id == entry.session_id
                 || s.resumed_from.as_deref() == Some(entry.session_id.as_str())
-                || log.as_ref().is_some_and(&on_journal))
+                || log.as_ref().is_some_and(on_journal))
     });
     if let Some((s, _)) = live {
         return Some(Blocked::Live { live_id: s.session_id.clone() });
