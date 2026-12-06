@@ -1,10 +1,12 @@
 //! The desktop's Hyprland adapter. The compositor is read here and nowhere else. The desktop reports
 //! what it sees to core through the door (`aoide session window ...`, `aoide session codex sync`),
 //! one gated and audited call per change, and core reads no window itself. The bridge and the
-//! shellbridge command use the names re-exported below. The terminal list is the desktop's own:
-//! `terminals.rs` writes it to the rice stage, and core is not told.
+//! shellbridge command use the names re-exported below. The terminal list and the desktop model
+//! are the desktop's own: `terminals.rs` and `desktop.rs` write them to the rice stage, and core
+//! is not told.
 
 mod client;
+mod desktop;
 mod door;
 mod focus;
 mod listener;
@@ -17,6 +19,7 @@ pub(crate) mod testutil;
 mod tests;
 
 pub use client::hyprctl_clients;
+pub use desktop::run_desktop_model;
 pub use focus::{
     focus_session, focus_window, focus_workspace, focused_workspace, FocusError, NO_COMPOSITOR,
 };

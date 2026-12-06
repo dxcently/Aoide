@@ -9,9 +9,11 @@ use aoide_protocol::Invocation;
 
 fn handle_shellbridge(_inv: &Invocation) -> Outcome {
     // The Hyprland event listener runs beside the socket loop: it binds session windows through
-    // the core door and clears closed ones. It returns at once off Hyprland, and never blocks
-    // the accept loop.
+    // the core door and clears closed ones. The desktop model runs beside it on a connection of
+    // its own and keeps stage/desktop.json. Off Hyprland the listener returns at once and the
+    // model writes the empty desktop and returns; neither blocks the accept loop.
     std::thread::spawn(crate::hypr::run_hypr_window_listener);
+    std::thread::spawn(crate::hypr::run_desktop_model);
     let status = aoide_protocol::shellbridge::run_on(&crate::bridge::socket_path(), &crate::bridge::SOCKET);
     Outcome::ok("shellbridge", "shellbridge skeleton self-check complete").with_data(status)
 }

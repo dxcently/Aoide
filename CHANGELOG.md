@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Strillix publishes the desktop
+
+- `strillix shellbridge --run` keeps `$STRILLIX_ROOT/stage/desktop.json` (CONTRACTS.md §4): the monitors, workspaces and windows the compositor shows, which of them has focus, which workspaces hold an urgent window, and the keyboard layout. A thread of its own follows the compositor's event socket and rebuilds the file from five requests once a burst of events has been quiet for 10 ms, 50 ms after its first event at the latest, and every 5 s; the file is written when it changed and on each reconnect, and a failed connect leaves the empty desktop in it. An urgent mark lasts as long as Hyprland's own hint: through an unmap, until the window takes focus or is gone. A widget can read the desktop there with no compositor connection of its own; no rice reads it yet.
+
 ### Strillix's compositor calls reach Hyprland 0.57
 
 - Hyprland 0.57 runs `hyprctl dispatch <text>` as the Lua call `hl.dispatch(<text>)`, so every dispatch Strillix still spelled the hyprlang way was answered with an error and did nothing: the power menu's Lock and Logout, a widget's `component` call through the bridge, the session and window jumps and their workspace fallback, `strx preview`'s window placement and `screen point restore`'s cursor warp. Each now dispatches an `hl.dsp` call (`exec_cmd`, `exit`, `focus`, `window.float`/`resize`/`move`/`center`, `cursor.move`), and `screen point restore` reports the error text Hyprland gives.

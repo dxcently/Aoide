@@ -589,7 +589,8 @@ window and runs no `hyprctl`: it stores what this module reports.
 
 | Module | Owns |
 |---|---|
-| `client.rs` | the request socket (`j/clients`), `hyprctl_clients` |
+| `client.rs` | the request socket: `request`, one JSON request, and `hyprctl_clients` (`j/clients`) |
+| `desktop.rs` | `run_desktop_model` (spawned by the `shellbridge` command beside the listener) and `Desktop`: the desktop model, rebuilt from five requests once each burst of events ends and on each 5 s tick, and written to `$STRILLIX_ROOT/stage/desktop.json` when it changes |
 | `door.rs` | `call`: one core verb execed through the core door (`aoide` on `AOIDE_CORE_BIN`, else on PATH) once aoided's socket answers a probe; its `Reply`, and `Latch`, which logs each problem once and holds the facts core refused |
 | `focus.rs` | `focus_window`, `focus_session`, `focus_workspace`, `focused_workspace`, `NO_COMPOSITOR` |
 | `listener.rs` | the event socket (`socket2`), `run_hypr_window_listener` (spawned by the `shellbridge` command), and `Owed`: the calls the desktop still owes core |
@@ -600,11 +601,13 @@ window and runs no `hyprctl`: it stores what this module reports.
 ```
 request socket ──► client.rs ─┬─► focus.rs                      hl.dsp.focus: window, workspace
                               ├─► commands/window.rs            window list: one read, audited
-                              └─► sweep.rs and terminals.rs read the same snapshot
+                              ├─► sweep.rs and terminals.rs read the same snapshot
+                              └─► desktop.rs                    all clients, workspaces, monitors, active window, devices
 event socket   ──► listener.rs ─┬─ closewindow ─────────────────► door ─► session window closed
                                 ├─ openwindow, reconnect ─────► door ─► session codex sync
                                 ├─ open, move, retitle, reconnect, tick ─► sweep.rs ─► door ─► session window attach
                                 └─ any event, any tick ───────► terminals.rs ─► $STRILLIX_ROOT/stage/terminals.json
+event socket   ──► desktop.rs ── a burst's end, a tick, reconnect ─► $STRILLIX_ROOT/stage/desktop.json
 event socket   ──► watch.rs ──► commands/window.rs (window watch)
 ```
 
@@ -612,7 +615,11 @@ A closed window is reported once per event. The codex sync runs on an appearance
 (`openwindow`) and on each reconnect; a move or a retitle owes it nothing. The sweep
 runs on each window event but a close, on each tick and on each reconnect, and calls
 core for a binding that changed and that core has not refused. The terminal list is
-written on a reconnect and whenever it changes, and core is never told. A yes from core
+written on a reconnect and whenever it changes, and core is never told. The desktop
+model keeps its own connection and is written the same way: it is rebuilt once a burst
+of events has been quiet for 10 ms, 50 ms after the burst's first event at the latest,
+and on each 5 s tick, and a failed connect to the event socket leaves the empty desktop
+in the file. A yes from core
 is final, and so is a no given while aoided listens: that call is not sent again for
 the same fact. A no given while aoided's socket does not answer leaves the call owed,
 since the verb may already have reached aoided. A call that did not run stays owed and

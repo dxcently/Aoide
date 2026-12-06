@@ -82,12 +82,12 @@ pub(crate) fn session(
 /// The fake Hyprland request socket behind [`super::client::hyprctl_clients`]: a
 /// listener at `<root>/hypr/test/.socket.sock`, with `XDG_RUNTIME_DIR=<root>`,
 /// `HYPRLAND_INSTANCE_SIGNATURE=test` and `STRILLIX_ROOT=<root>/strillix` set, so the
-/// terminal list a test writes lands in its own root. It answers `j/clients` with the one
-/// window [`fake_hyprctl`]'s shim would print, built from the same vars
-/// (`AOIDE_TEST_CLIENT_PID`, `AOIDE_TEST_CLIENT_CLASS`, `AOIDE_TEST_WS`) read per
-/// request, so a test that sets them mid-way sees the change. Any other request
-/// gets no reply. The guard owns the server thread: dropping it stops and joins
-/// the thread, then restores the env. GATED on Unix, like the shim.
+/// terminal list a test writes lands in its own root. It answers `j/clients` and
+/// `ja/clients` with the one window [`fake_hyprctl`]'s shim would print, built from
+/// the same vars (`AOIDE_TEST_CLIENT_PID`, `AOIDE_TEST_CLIENT_CLASS`, `AOIDE_TEST_WS`)
+/// read per request, so a test that sets them mid-way sees the change. Any other
+/// request gets no reply. The guard owns the server thread: dropping it stops and
+/// joins the thread, then restores the env. GATED on Unix, like the shim.
 #[cfg(unix)]
 pub(crate) struct HyprSocket {
     _env: EnvVars,
@@ -137,7 +137,7 @@ fn env_client() -> Value {
 }
 
 /// [`fake_hypr_socket`] with the clients the caller builds: `clients` runs on every `j/clients`
-/// request, so a test can change the list mid-way.
+/// or `ja/clients` request, so a test can change the list mid-way.
 #[cfg(unix)]
 pub(crate) fn fake_hypr_clients(
     tag: &str,
@@ -172,7 +172,7 @@ pub(crate) fn fake_hypr_clients(
                         conn.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                         let mut request = [0u8; 64];
                         let n = conn.read(&mut request).unwrap_or(0);
-                        if &request[..n] == b"j/clients" {
+                        if matches!(&request[..n], b"j/clients" | b"ja/clients") {
                             let _ = conn.write_all(clients().to_string().as_bytes());
                         }
                     }

@@ -1370,9 +1370,11 @@ committed, never load-bearing for the nix build (enforced by
 applied to the stage tree itself):
 
 - **`/stage/`** — rice/paint staging. `theme.json`, `mode.json`, the
-  draft-routing symlink target, `grimoire.json`, `apps.json`. Emitted by the
+  draft-routing symlink target, `grimoire.json`, `apps.json`, `terminals.json`,
+  `desktop.json`. Emitted by the
   notes package, `strx rice`/`wallpaper`/`draft`, `strx apps publish`
-  (`apps.json`; the `aoide-apps` user unit that keeps it current is planned) and QML itself
+  (`apps.json`; the `aoide-apps` user unit that keeps it current is planned),
+  `strillix shellbridge --run` (`terminals.json`, `desktop.json`) and QML itself
   (`grimoire.json`); read by Quickshell. This is strillix's tree.
 - **`state/stage/`** — CONDUCTING state: `sessions.json`, `hooks.json`,
   `projects.json`, `graph.json`, `pending.json`, `notifications.json`,
@@ -5436,6 +5438,111 @@ is the row's `address`, compared without case or a `0x` prefix.
       "workspace": 2,
       "pid": 4242,
       "cwd": "/home/user/src"
+    }
+  ]
+}
+```
+
+### `/stage/desktop.json` — **v0**
+
+The desktop the compositor shows: its monitors, workspaces and windows, which
+of them has focus, which workspaces hold an urgent window, and the keyboard
+layout, under the rice runtime root, so a widget reads the desktop from one
+file and needs no compositor connection of its own. Core is not told.
+
+**The single writer is the desktop model of `strillix shellbridge --run`**
+(`pkgs/aoide/crates/strillix/src/hypr/desktop.rs`), a thread with its own
+connection to the compositor's event socket. Each event starts a burst or
+joins the one under way. Once the socket has been quiet for 10 ms, and 50 ms
+after the burst's first event at the latest, the model asks the request socket
+for `ja/clients` (every window, mapped or not), `j/workspaces`, `j/monitors`,
+`j/activewindow` and `j/devices`, and writes the whole file
+(write-temp-then-rename) when it differs from the one last written. It
+rebuilds the same way every 5 s with no event, and writes the file on each
+reconnect even when nothing changed. A rebuild that cannot read all five
+answers writes nothing, and the file keeps what it last held. The writer
+connects again 2 s after a dropped socket or a failed connect, and a failed
+connect leaves the empty desktop (no monitors, workspaces or windows) in the
+file, so a compositor that goes away shows as the empty desktop 2 s later.
+With no `HYPRLAND_INSTANCE_SIGNATURE` or no `XDG_RUNTIME_DIR` it puts down
+the empty desktop once and stops.
+
+- `focusedMonitor` is the name of the monitor with focus, `""` when none has it.
+- `activeWindow` is the window with focus, as its `address` and `title`, and
+  `null` when no window has it.
+- `keyboardLayout` is the active keymap of the seat's main keyboard, the one
+  `j/devices` marks `main`; `""` when there is none.
+- `monitors` are in the compositor's order, each with its `name`, `focused`
+  (true for the monitor with focus) and `specialWorkspace` (the `key` of the
+  special workspace it shows, `""` when it shows none).
+- `workspaces` are the numbered ones by `id`, then the named ones by `key`,
+  then the special ones by `key`. `key` is the compositor's address for the
+  workspace, and what a window's `workspace` holds: the number of a numbered
+  workspace (`"4"`), the bare name of a named one (`"chat"`), `special:<name>`
+  for a special one. `id` is the number, `null` for a named or special
+  workspace, and `special` is true for a special one. `name` is the name the
+  compositor shows, and `monitor` the name of the workspace's monitor, `""`
+  when it has none. `active` is true for a workspace a monitor shows, as its
+  workspace or its special workspace, and `focused` for the workspace the
+  focused monitor shows (never a special one). `urgent` is true while one of
+  its `windows` is marked urgent. `persistent` and `layout` are the
+  compositor's `ispersistent` and `tiledLayout`. `windows` holds the addresses
+  of its windows, in the order of the file's `windows`.
+- `windows` are the mapped windows, in the compositor's client order: `address`
+  (`0x` and hex digits), `class`, `title`, `workspace` (its workspace's `key`),
+  `focusHistoryID` (0 for the window focused last), `at` and `size` (`[x, y]`
+  and `[width, height]`), `hidden` and `floating`, each as the compositor
+  reports it.
+
+Urgency is known only from the event socket. `urgent>>ADDR` marks a window,
+and the mark lasts as long as Hyprland's own hint: it clears when the window
+takes focus (`activewindowv2>>ADDR`), stays through an unmap
+(`closewindow>>ADDR`; an unmapped window is not in `windows`, so it makes no
+workspace urgent until it maps again), and goes with the window. The next
+rebuild ties the mark to the window `ja/clients` lists at that address, by its
+`stableId`, which no other window of that compositor takes; once that window
+is no longer listed the mark goes, even when a new window holds the address. A
+new `urgent` event ties the mark afresh. Only events on the model's own
+connection count: a mark made while it was not connected is not seen, and one
+whose window took focus in that time stays until the window takes focus again
+or is gone. `at` and `size` are as of the last rebuild: a window that moved
+with no event shows its old place until the next one, 5 s later at the most.
+
+```json
+{
+  "schemaVersion": "0",
+  "focusedMonitor": "DP-1",
+  "activeWindow": { "address": "0x55aabbccdd00", "title": "~/src" },
+  "keyboardLayout": "English (US)",
+  "monitors": [
+    { "name": "DP-1", "focused": true, "specialWorkspace": "" }
+  ],
+  "workspaces": [
+    {
+      "key": "1",
+      "id": 1,
+      "name": "1",
+      "special": false,
+      "monitor": "DP-1",
+      "active": true,
+      "focused": true,
+      "urgent": false,
+      "persistent": false,
+      "layout": "dwindle",
+      "windows": ["0x55aabbccdd00"]
+    }
+  ],
+  "windows": [
+    {
+      "address": "0x55aabbccdd00",
+      "class": "kitty",
+      "title": "~/src",
+      "workspace": "1",
+      "focusHistoryID": 0,
+      "at": [10, 10],
+      "size": [1900, 1060],
+      "hidden": false,
+      "floating": false
     }
   ]
 }

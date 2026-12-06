@@ -4,7 +4,7 @@
 
 use super::door::Latch;
 use aoide_conduct::graph::{proc_cwd, TermWindow};
-use aoide_storage::stage::write_stage;
+pub(super) use aoide_storage::stage::write_stage;
 use serde_json::{json, Value};
 
 /// Extract a [`TermWindow`] from one `hyprctl clients -j` client object, reading

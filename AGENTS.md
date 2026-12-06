@@ -110,6 +110,9 @@ ShellBridge.qml  (one table: cmd -> socket)
   for the window sweep.
 - The terminal list is Strillix's own: the window listener writes every terminal
   window to `$STRILLIX_ROOT/stage/terminals.json`, and core is not told.
+- The desktop model is Strillix's own too: the bridge writes the monitors,
+  workspaces and windows the compositor shows to
+  `$STRILLIX_ROOT/stage/desktop.json`, and core is not told.
 - Logs are one per binary: `$AOIDE_ROOT/log` (default `~/.aoide/log`) for core,
   `$STRILLIX_ROOT/log` for Strillix.
 - Roots: `$AOIDE_ROOT` (core), `$STRILLIX_ROOT` (the rice runtime root, default

@@ -375,6 +375,30 @@ pkgs.testers.runNixOSTest {
         face.send_chars("test\n")
         wait_hint(face, "no")
 
+    with subtest("face: the desktop model shows a workspace switch within half a second"):
+        # The bridge keeps the desktop in $STRILLIX_ROOT/stage/desktop.json. Each switch is
+        # timed from the dispatch to the file showing the workspace focused.
+        model = "/home/khoa/.strillix/stage/desktop.json"
+        face.wait_until_succeeds(f"jq -e '.workspaces[] | select(.id == 1) | .focused' {model}", timeout=30)
+
+        def switch(n):
+            script = (
+                "t0=$(date +%s%N); "
+                f'hyprctl dispatch "hl.dsp.focus({{ workspace = {n} }})" | grep -qx ok '
+                '|| { echo "hyprctl dispatch did not answer ok" >&2; exit 1; }; '
+                f'until jq -e ".workspaces[] | select(.id == {n}) | .focused" {model} >/dev/null 2>&1; do '
+                '[ $(( $(date +%s%N) - t0 )) -lt 10000000000 ] '
+                f'|| {{ echo "workspace {n} not focused in desktop.json after 10 s" >&2; exit 1; }}; '
+                "sleep 0.005; done; "
+                "echo $(( ($(date +%s%N) - t0) / 1000000 ))"
+            )
+            return int(as_khoa(face, "sh -c " + shlex.quote(script)).strip())
+
+        for n in (4, 1):
+            ms = switch(n)
+            print(f"desktop.json showed workspace {n} focused {ms} ms after the dispatch")
+            assert ms < 500, f"desktop.json took {ms} ms to show workspace {n} focused"
+
     with subtest("face: a conversation that hangs after an answer starts again, then unlocks"):
         hang_pam(face)
         timeouts = pam_timeouts(face)

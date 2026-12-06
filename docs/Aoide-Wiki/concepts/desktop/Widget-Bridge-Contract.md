@@ -19,7 +19,10 @@ IPC. This page is the contract both sides are built to.
 - **[[shellbridge]]** — the daemon. Atomic JSON stage files out (`state/stage/`
   for conducting state, `/stage/` for rice staging), a unix socket in, and
   the Hyprland `socket2` window listener that keeps each session's
-  `windowAddress`/`workspace` authoritative.
+  `windowAddress`/`workspace` authoritative. Beside the listener, the desktop
+  model keeps `/stage/desktop.json` (CONTRACTS.md §4): the monitors,
+  workspaces and windows the compositor shows, with focus, urgency and the
+  keyboard layout, so a widget needs no compositor connection of its own.
 - **The hook door** (`aoide session hook`) — a short-lived process per
   agent hook event ([[Agent-Hooking]]) that maps the event to a canonical
   session state through the harness's agent profile (`--agent`, default

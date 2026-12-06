@@ -1,23 +1,21 @@
-//! The Hyprland request socket: the client list (`j/clients`).
-//! Every read of the request socket goes through here.
+//! The Hyprland request socket: one JSON request ([`request`]), and the client list
+//! (`j/clients`). Every read of the request socket goes through here.
 
 use aoide_protocol::local_socket::connect_bounded;
 use serde_json::Value;
 use std::path::PathBuf;
 
-/// The compositor's client list, decoded into a JSON array. It asks Hyprland's
-/// request socket, `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock`,
-/// for `j/clients` (the JSON `hyprctl clients -j` prints), and reads the reply to EOF.
-/// No `hyprctl` binary and no PATH lookup: the socket is the only route, so the answer
-/// does not depend on the unit's PATH. Returns `None` whenever the
+/// One JSON request to Hyprland's request socket,
+/// `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock`: `command` is what
+/// `hyprctl` sends for it (`j/clients` for `hyprctl clients -j`), and the reply is read to EOF
+/// and decoded. No `hyprctl` binary and no PATH lookup: the socket is the only route, so the
+/// answer does not depend on the unit's PATH. Returns `None` whenever the
 /// compositor cannot be consulted authoritatively: no `HYPRLAND_INSTANCE_SIGNATURE`
 /// or `XDG_RUNTIME_DIR`, no socket, a connect, request or reply that outlasts the 2 s
-/// budget, or a reply that is not a JSON array. The connect, the request and the whole
+/// budget, or a reply that is not JSON. The connect, the request and the whole
 /// reply share that one budget, so a listener that never accepts, or a reply that
-/// trickles, cannot hold the caller past it. This is the single clients-reading seam
-/// every desktop consumer shares (the window sweep, the terminal list and the tests),
-/// so they all degrade identically (never a panic, never a false result).
-pub fn hyprctl_clients() -> Option<Vec<Value>> {
+/// trickles, cannot hold the caller past it.
+pub(super) fn request(command: &str) -> Option<Value> {
     use std::io::{Read, Write};
     let signature = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
@@ -33,7 +31,7 @@ pub fn hyprctl_clients() -> Option<Vec<Value>> {
     };
     let mut stream = connect_bounded(&socket, left()?).ok()?;
     stream.set_write_timeout(Some(left()?)).ok()?;
-    stream.write_all(b"j/clients").ok()?;
+    stream.write_all(command.as_bytes()).ok()?;
     let mut reply = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -45,8 +43,16 @@ pub fn hyprctl_clients() -> Option<Vec<Value>> {
             Err(_) => return None,
         }
     }
-    match serde_json::from_slice(&reply) {
-        Ok(Value::Array(a)) => Some(a),
+    serde_json::from_slice(&reply).ok()
+}
+
+/// The compositor's client list: [`request`] for `j/clients`, decoded into a JSON array, and
+/// `None` when the reply is not one. This is the single clients-reading seam every desktop
+/// consumer shares (the window sweep, the terminal list and the tests), so they all degrade
+/// identically (never a panic, never a false result).
+pub fn hyprctl_clients() -> Option<Vec<Value>> {
+    match request("j/clients")? {
+        Value::Array(clients) => Some(clients),
         _ => None,
     }
 }
