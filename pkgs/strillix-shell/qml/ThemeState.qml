@@ -121,12 +121,12 @@ QtObject {
     readonly property color windowBorder:         raw.window ? raw.window.border         : paletteAccent
     readonly property color windowBorderInactive: raw.window ? raw.window.borderInactive : paletteBg
 
-    // ── Context-window meter helpers (shared by ConductorGadget/TerminalsGadget) ──
+    // ── Context-window meter helpers ───────────────────────────────────────
     // A session row's `contextTokens` (SessionRecord.context_tokens, plumbed
     // through graph.json / sessions.json — CONTRACTS.md §4) is the raw
     // input-side token count of the session's LAST request. Turning that into
     // a meter takes two client-side steps, both pure and shared here so
-    // neither gadget computes it its own (possibly diverging) way.
+    // no widget computes it its own (possibly diverging) way.
 
     // The published per-session ceiling (SessionRecord.contextCeiling, plumbed
     // through sessions.json / graph.json — CONTRACTS.md §4). aoide computes it from
@@ -149,7 +149,7 @@ QtObject {
         return (v / 1000000).toFixed(1) + "M"
     }
     // The `[▓▓░░░░]`-style bar (the dock's existing ASCII-gauge grammar — see
-    // AoideBar.qml `battBar` / MetersGadget.qml `barFill`), sized to `cells`
+    // sonata's meters.qml `barFill`), sized to `cells`
     // characters. One string, one Text, one colour: the ▓/░ glyphs themselves
     // (heavy vs light shade) carry the fill/track contrast, so the caller
     // just tints the whole thing accent-or-urgent (see `ctxColor`).
@@ -163,8 +163,8 @@ QtObject {
     }
     // Fill colour: the rice accent, shifting to `paletteUrgent` at/above 85%
     // (a session about to overflow its window reads as urgent at a glance) —
-    // the same 85% threshold and accent→urgent swap MetersGadget's CPU/RAM
-    // gauges already use.
+    // the same 85% threshold and accent→urgent swap sonata's meters.qml
+    // CPU/RAM gauges already use.
     readonly property real ctxUrgentAt: 85
     function ctxColor(pct, accent) {
         return pct >= ctxUrgentAt ? paletteUrgent : accent
@@ -172,9 +172,8 @@ QtObject {
     // Rollup over a set of session-shaped objects (anything carrying
     // `contextTokens` + `contextCeiling` — a raw stage record, or a beamed-tree
     // row): the hottest window's fill (MAX, never averaged — a worst-case alarm,
-    // not a blended reading) and the raw token SUM. Shared by ConductorGadget's
-    // project-header and fleet-footer rollups so both levels compute the
-    // exact same two numbers the exact same way. `any` is false when nothing
+    // not a blended reading) and the raw token SUM, which the conductor's
+    // project headers show. `any` is false when nothing
     // in the set has produced a turn yet, so a caller can omit the gauge
     // entirely rather than render a false 0%.
     function ctxRollup(items) {
@@ -192,7 +191,7 @@ QtObject {
         return { any: any, maxFill: maxFill, sumTok: sumTok }
     }
 
-    // ── Elapsed-since (shared by ConductorGadget/TerminalsGadget rosters) ──
+    // ── Elapsed-since ──────────────────────────────────────────────────────
     // A compact "how long has this session lived" from its ISO startedAt,
     // relative to `nowMs` (a live-ticking clock the caller threads in, same
     // idiom as usageResetIn below). Empty string for a missing/unparseable
@@ -220,7 +219,7 @@ QtObject {
         return s + "s"
     }
 
-    // ── Usage panel: path + reset-countdown (shared by UsageGadget) ────────
+    // ── Usage panel: path + reset-countdown ────────────────────────────────
     // The `aoide usage` poller writes $AOIDE_ROOT/state/usage.json (schema §0 —
     // live plan/weekly utilization + a local this-machine estimate). Path kept
     // here alongside themePath so a consumer never hard-codes its own copy.

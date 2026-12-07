@@ -6,8 +6,7 @@
 // expansion, CONTRACTS.md §5) — ownership moved from the shell to sonata's
 // score. Live: sonata's own `widgets/dock.qml` embeds
 // `WidgetSlot { slot: "power" }` in its gadget column (slots.md's wired
-// table). The shell's PowerVitalsGadget.qml stays in the tree but is no
-// longer instantiated by anything.
+// table).
 //
 import QtQuick
 import Quickshell

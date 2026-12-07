@@ -9,7 +9,7 @@ import QtQuick
 // Click a column to mute it (it falls to RUIN — see below), scroll to set level.
 //
 // khoa, 2026-07-31 — this is now a SELF-FRAMED MARBLE STELE, the same grammar
-// ConductorGadget/TerminalsGadget/MetersGadget/PowerVitalsGadget/NotificationCard
+// conductor.qml/terminals.qml/meters.qml/power.qml/NotificationCard
 // wear (greek-grammar.md §4; NotificationCard.qml documents the shared shell):
 // opaque marble body, 2px paletteFg border, 1px inset signature keyline, a cast
 // shadow, a carved-serif crown + name, a Canvas frieze, a box-drawing TUI frame

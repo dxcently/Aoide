@@ -69,7 +69,7 @@ pub static CORE: Socket = Socket { verbs: &[], log: daemon::default_audit_log, f
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeCommand {
     /// `{ "cmd": "refreshusage" }` — a click on the CLAUDE ledger gadget's ❋
-    /// spark (UsageGadget.qml). No payload: the daemon re-runs `aoide usage`
+    /// spark. No payload: the daemon re-runs `aoide usage`
     /// itself, which atomic-writes `state/usage.json`, and the gadget's own
     /// FileView watch picks the new file up and re-renders — the manual
     /// analogue of the poller timer's periodic write. See

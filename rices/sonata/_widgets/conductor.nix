@@ -1,5 +1,5 @@
 # sonata's `conductor` slot — the agent-roster temple. Self-contained: its own
-# header says "nothing here is shared with TerminalsGadget", and it neither
+# header says "nothing here is shared with terminals.qml", and it neither
 # instantiates one of the seven uppercase helpers nor embeds another slot.
 #
 # `kind` absent → null: shell-anchored, never a declared registry entry.

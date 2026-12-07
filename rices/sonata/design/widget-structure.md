@@ -266,7 +266,7 @@ above is the anomaly worth flagging in review.
 
 Plain `Column` / `Row` / `Item` with explicit `width: parent.width` and
 anchor-between-siblings for flexible text. That is the idiom throughout
-`GadgetFrame`, `AoidePanel`, `PowerVitalsGadget` and every rice widget.
+`GadgetFrame` and every rice widget.
 
 **`QtQuick.Layouts` is not used by any widget.** `notifications.qml`'s header
 records why: a v1 card hit a real Qt Quick Layouts sizing-negotiation loop

@@ -6,7 +6,7 @@ a shell. Nothing here runs, and no config is named here.
 
 ```
 pkgs/strillix-shell/              →   ${pkgs.strillix-shell}/share/strillix/
-  qml/        32 .qml + slots.md      qml/
+  qml/        27 .qml + slots.md      qml/
   icons/      catalog.json, selection.json, iconoir/, LICENSE-*   icons/
   preview/fixtures/{one,many,…}/      preview/fixtures/…
 ```

@@ -1,7 +1,7 @@
 // StelePopout.qml — a bar-spawned popout that hosts a SELF-FRAMED stele.
 //
 // Sibling of BarPopout, but for the pantheon's marble-stele widgets (the grammar
-// ConductorGadget/TerminalsGadget/NotificationCard wear, and now AudioColonnade):
+// conductor.qml/terminals.qml/NotificationCard wear, and now AudioColonnade):
 // the child draws ALL its own chrome — opaque marble body, 2px border, inset
 // keyline, cast shadow, TUI frame — so this host adds NO GadgetFrame entablature
 // (that would be chrome-on-chrome). It is just the real PopupWindow (an xdg_popup

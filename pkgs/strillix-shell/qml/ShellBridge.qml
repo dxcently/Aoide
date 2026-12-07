@@ -139,7 +139,7 @@ QtObject {
     }
 
     // ── Usage refresh ──────────────────────────────────────────────────────
-    // Backs the CLAUDE ledger gadget's ❋ spark (UsageGadget.qml). A click asks
+    // Backs the CLAUDE ledger gadget's ❋ spark. A click asks
     // the daemon to re-run `aoide usage` NOW instead of waiting for the poller
     // timer: no payload — the daemon runs the command itself and atomic-writes
     // state/usage.json, which the gadget's own FileView watch picks up (see

@@ -30,7 +30,7 @@ second copy of a body: a change to what renders lands in a rice's file.
 Four core self-framed gadgets stack in one scrolling column, with an opt-in
 fifth (Usage) that draws only when its stage file exists:
 
-- **Conductor** (`ConductorGadget.qml`) — the agent-session roster as a tree:
+- **Conductor** (sonata's `conductor.qml`) — the agent-session roster as a tree:
   agent/sub-agent sessions plus any shell an agent is attached to (a shared
   `windowAddress`); a bare, unattended shell is hidden. Rows are named by
   session `title`, coloured/glyphed by the canonical `state`
@@ -45,8 +45,7 @@ fifth (Usage) that draws only when its stage file exists:
     anchored by the longest matching project root (the same anchoring
     `graph/model.rs` uses). A header folds its bucket away but keeps showing its
     **rollup** — a max-fill percentage and a token sum over the bucket — so a
-    collapsed, near-full project keeps flagging itself; a fleet-wide rollup over
-    every session sits at the top regardless of fold state.
+    collapsed, near-full project keeps flagging itself.
   - **Context-window meter.** Each session with an assistant turn shows a
     per-session **context-window meter** — an ASCII `[▓░]` gauge plus a compact
     token count and percentage, in the dock's shared gauge grammar — swapping to
@@ -58,18 +57,23 @@ fifth (Usage) that draws only when its stage file exists:
     `awaiting` ("the agent wants a permission answer"): this reads as "it's your
     terminal password". This is exactly the A2A door's `AUTH_REQUIRED` task
     state ([[A2A-Door]]).
-- **Terminals** (`TerminalsGadget.qml`) — the [[Terminal-Commander]] roster:
-  every live terminal window, tracked or not — the daemon publishes a synthetic
-  record for each untracked one, so the widget reads `sessions.json` alone and
-  filters/de-dupes by window address. A row's headline is `activity` — the
-  foreground command or edited file, or the bare shell/agent process when idle
-  — with `cwd` as subtext, and the same plain `wsN` workspace tag as Conductor.
-- **Meters** (`MetersGadget.qml`) — CPU/RAM read directly from `/proc/stat` /
+- **Terminals** (sonata's `terminals.qml`) — the [[Terminal-Commander]] roster:
+  every terminal window the compositor shows, tracked or not. It reads core's
+  `sessions.json` for the sessions and the windows they run in, Strillix's
+  `terminals.json` for every terminal window, and Strillix's `desktop.json` for
+  the workspace each window sits on; it de-dupes by window address, and a
+  window no session runs in is a bare row. An agent row's headline is the
+  agent's name, with its activity on its screen pane's prompt line; any other
+  row's is `activity` — the foreground command or edited file, or the shell
+  process when idle. `cwd` is the subtext, and the row carries the same plain
+  `wsN` workspace tag as Conductor, or the bar's mark on the magic and scratch
+  specials.
+- **Meters** (sonata's `meters.qml`) — CPU/RAM read directly from `/proc/stat` /
   `/proc/meminfo` on a ~2s tick; still the documented interim until a
   system-telemetry stage file exists (open thread).
-- **Power** (`PowerVitalsGadget.qml`) — battery via UPower and the network
+- **Power** (sonata's `power.qml`) — battery via UPower and the network
   link via `/proc/net/route`.
-- **Usage** (`UsageGadget.qml`) — the opt-in claude.ai usage stele
+- **Usage** (sonata's `usage.qml`) — the opt-in claude.ai usage stele
   (`aoide.usage.enable`, off by default). It reads `state/usage.json` — the
   local this-machine token/cost estimate the `aoide usage` poller writes,
   over the account's (unofficial) claude.ai rolling window and weekly caps —

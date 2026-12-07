@@ -349,8 +349,8 @@ let
         description = ''
           The widget's registration kind. `surface` owns its own
           PanelWindow/layer (powermenu/launcher-style overlays); `dock`
-          mounts as an Item into AoidePanel's existing gadget column,
-          alongside the shipped ConductorGadget/TerminalsGadget/etc.
+          mounts as an Item into the dock's gadget column through
+          `RiceGadgets.qml`, alongside the gadgets the dock hosts itself.
         '';
       };
       namespace = mkOption {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### The shell no longer ships the dock gadgets
+
+- The shell (`pkgs/strillix-shell`) no longer ships `ConductorGadget.qml`, `TerminalsGadget.qml`, `MetersGadget.qml`, `PowerVitalsGadget.qml` or `UsageGadget.qml`. No rice in the tree instantiated them: sonata's `conductor`, `terminals`, `meters`, `power` and `usage` widgets are their ports.
+
 ### The window switcher and sonata's terminals read the desktop model
 
 - The plain window switcher (`StrillixSwitcher.qml`, the `switcher` slot's body in every rice that ships none of its own) lists the windows of `$STRILLIX_ROOT/stage/desktop.json` instead of reading Hyprland through Quickshell: every window except those on a special workspace, the focused workspace's first, each group in focus order. Opening it asks the bridge to rebuild the desktop model (`desktoprefresh`). A window on a named workspace is now listed too: the switcher left out every window whose workspace id was negative, as a named workspace's is.

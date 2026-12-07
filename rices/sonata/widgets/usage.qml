@@ -5,8 +5,7 @@
 // Ported from the shell's UsageGadget.qml (per-rice widget-slot expansion,
 // CONTRACTS.md §5) — ownership moved from the shell to sonata's score. Live:
 // sonata's own `widgets/dock.qml` embeds `WidgetSlot { slot: "usage" }` in
-// its gadget column (slots.md's wired table). The shell's UsageGadget.qml
-// stays in the tree but is no longer instantiated by anything.
+// its gadget column (slots.md's wired table).
 //
 // Through a WidgetSlot the old shell-host inversion (`UsageGadget { visible:
 // hasData }`, reaching into the child's own property) can't travel — the
@@ -341,7 +340,7 @@ Item {
             readonly property bool urgent: util >= gadget.urgentAt
             width: parent ? parent.width : 0
             visible: present
-            // Row height copies MetersGadget's stacked Gauge geometry (its
+            // Row height copies meters.qml's stacked Gauge geometry (its
             // label-over-bar row is h46: label line, ~5px air, an 18px bar
             // box, 2px bottom margin). At the old 34/26 the two line boxes
             // OVERLAPPED — serif label ≈19px + mono bar ≈18.5px + 2 margin
@@ -421,7 +420,7 @@ Item {
                     width: 32
                     horizontalAlignment: Text.AlignHCenter
                     // Static "❋" (U+274B) at rest; cycles the same spinner
-                    // glyphs/timing as Conductor's hookTag (ConductorGadget.qml)
+                    // glyphs/timing as Conductor's hookTag (conductor.qml)
                     // — click-triggered only (the User: "only play while claude
                     // is working", hover never starts it). activeSpin is
                     // purely imperative, never bound (hazards §3): set true

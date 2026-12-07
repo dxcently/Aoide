@@ -204,7 +204,7 @@ Two design decisions worth carrying forward:
   in-process global shortcut is the cleanest inbound trigger — no new `aoided`
   command, no inbound socket.
 - **Launch is `DesktopEntry.execute()`** — the same Quickshell-native side-effect
-  idiom the shell already uses (`WorkspaceRow.activate()`, `ConductorGadget` →
+  idiom the shell already uses (`StrillixWallpaperPicker.qml` →
   `execDetached`). Routing app-launch through `aoided` per house rule #6 has
   no such command today; flagged, not silently baked. See
   [[DEV]].

@@ -110,7 +110,7 @@
 //
 // ORDER COMPOSITE: the volute order (voluta = "rolled", the scroll in stone).
 // SIGNATURE clay `theme.base09` is the RUBRIC, the red-ochre ink of the fasti.
-// base09 is also worn by AudioColonnade and UsageGadget, and that collision is
+// base09 is also worn by usage.qml, and that collision is
 // still open for adjudication. CROWN 𝄴, 24 px. KALENDAE at 15 px with loose
 // tracking, answered by a small italic ἡμερολόγιον (the AoidePanel bilingual
 // inscription idiom, AOIDE ⁄ ᾠδή). FRIEZE: a Vitruvian wave-scroll. RUBRIC: Sunday Κ

@@ -74,7 +74,7 @@ name strillix modules/dendrites/strillix/runtime-home.nix 24
 name strillix modules/dendrites/strillix/runtime.nix 8
 name strillix modules/dendrites/strillix/shellbridge.nix 10
 name strillix modules/dendrites/wallpaper/skwd-wall.nix 5
-name strillix modules/nucleus/options.nix 10
+name strillix modules/nucleus/options.nix 9
 name strillix pkgs/aoide/crates/screen/Cargo.toml 7
 name strillix pkgs/aoide/crates/screen/src/capture.rs 12
 name strillix pkgs/aoide/crates/screen/src/commands.rs 1
@@ -165,13 +165,10 @@ name strillix pkgs/strillix-shell/preview/fixtures/many/projects.json 1
 name strillix pkgs/strillix-shell/preview/fixtures/many/sessions.json 11
 name strillix pkgs/strillix-shell/preview/fixtures/one/projects.json 1
 name strillix pkgs/strillix-shell/preview/fixtures/one/sessions.json 2
-name strillix pkgs/strillix-shell/qml/ConductorGadget.qml 1
 name strillix pkgs/strillix-shell/qml/GreeterHost.qml 2
 name strillix pkgs/strillix-shell/qml/ShellBridge.qml 1
-name strillix pkgs/strillix-shell/qml/TerminalsGadget.qml 1
 name strillix pkgs/strillix-shell/qml/TerminalsPreview.qml 1
 name strillix pkgs/strillix-shell/qml/ThemeState.qml 1
-name strillix pkgs/strillix-shell/qml/UsageGadget.qml 1
 name strillix pkgs/strillix-shell/qml/WidgetPreview.qml 11
 name strillix rices/barcarolle/design/mock.html 4
 name strillix rices/barcarolle/widgets/bar.qml 2

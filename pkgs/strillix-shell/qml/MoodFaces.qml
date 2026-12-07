@@ -28,8 +28,8 @@
 //     (U+3000) when a frame needs to sit left of its own right edge.
 //   • Fit the troupe box: it is FIXED and clipped — 116px at pixelSize 10
 //     (main/agent rows) and 90px at pixelSize 9 (sub/tty rows), in both
-//     ConductorGadget and TerminalsGadget — so a too-wide frame gets cut off
-//     on the LEFT. Measured in the real stack (JetBrainsMono Nerd Font
+//     sonata's conductor.qml and terminals.qml — so a too-wide frame gets
+//     cut off on the LEFT. Measured in the real stack (JetBrainsMono Nerd Font
 //     advances ≈0.6em, Noto Sans Mono CJK ≈1.0em for the kana/CJK fallback),
 //     the binding limit is the 9px/90px sub box, i.e. ≈100px in 10px terms:
 //     keep every frame ≤ ~98px at pixelSize 10. The 2026-08 two-face sets

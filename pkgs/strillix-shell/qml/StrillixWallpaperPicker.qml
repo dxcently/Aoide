@@ -18,8 +18,8 @@
 // QML has no file-write primitive and the shellbridge socket only speaks
 // `focuswindow`, so switching the wallpaper cannot write stage/wallpaper.json from
 // here. Instead a pick shells out through the ONE CLI command built for this —
-// `strillix wallpaper set <path>` (Quickshell.execDetached, the same exec idiom
-// ConductorGadget uses) — which atomic-writes stage/wallpaper.json. `wallpaper` left
+// `strillix wallpaper set <path>` (Quickshell.execDetached) — which atomic-writes
+// stage/wallpaper.json. `wallpaper` left
 // core's registry at P-A5 of the binary-split workstream and lives only in
 // `strillix` now (bare name resolves via PATH: modules/dendrites/aoide-packages.nix puts
 // strillix's own droppable output, pkgs.aoide.strillix, on systemPackages whenever

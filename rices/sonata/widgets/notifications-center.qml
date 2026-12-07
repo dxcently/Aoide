@@ -167,7 +167,7 @@ Item {
                 width: parent.width; height: 22
                 Rectangle {                  // deeper marble band behind the
                     anchors.fill: parent     // inscription — the dock gadgets'
-                    anchors.margins: -2      // own highlight (ConductorGadget)
+                    anchors.margins: -2      // own highlight
                     color: root.withA(root.ink, 0.05)
                 }
                 Text {

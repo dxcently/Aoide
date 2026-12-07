@@ -6,8 +6,7 @@
 // expansion, CONTRACTS.md §5) — ownership moved from the shell to sonata's
 // score. Live: sonata's own `widgets/dock.qml` embeds
 // `WidgetSlot { slot: "terminals" }` in its gadget column (slots.md's wired
-// table). The shell's TerminalsGadget.qml stays in the tree but is no
-// longer instantiated by anything.
+// table).
 //
 import QtQuick
 import Quickshell
@@ -560,7 +559,7 @@ Item {
         // header documents (hard border, inset keyline, cast shadow; no pale
         // washout). Was translucent glass (withA(paletteBg, 0.72)) letting
         // whatever sits behind the dock bleed through — every sibling gadget
-        // (ConductorGadget, UsageGadget, MetersGadget, PowerVitalsGadget) fills
+        // (conductor.qml, usage.qml, meters.qml, power.qml) fills
         // solid; Terminals was the one outlier.
         color: theme.paletteBg
         border.color: theme.paletteFg
@@ -631,7 +630,7 @@ Item {
                 Row {
                     // the User, live, pointed at it directly: this was the only
                     // header in the family centring its clef+name group —
-                    // every sibling left-anchors instead (MetersGadget.qml's
+                    // every sibling left-anchors instead (meters.qml's
                     // clef: plain anchors.left: parent.left). centerIn did
                     // both axes; splitting it out keeps the vertical part.
                     anchors.left: parent.left
@@ -660,7 +659,7 @@ Item {
                 }
                 Text {                                // terminal tag — a gold family
                                                       // nod that IS the recheck
-                                                      // button (UsageGadget's hover-
+                                                      // button (usage.qml's hover-
                                                       // morph idiom, same as
                                                       // "[ conductor ]"): hovering
                                                       // swaps the inscription for
@@ -971,7 +970,7 @@ Item {
                         // test") and SURVIVES the settle, but can sit one reap
                         // (~12s) behind. Same call → take the rich label; a
                         // live tool the transcript hasn't caught up to → take
-                        // the live name. (mirrors ConductorGadget's SessionCard)
+                        // the live name. (mirrors conductor.qml's SessionCard)
                         readonly property string liveTool: modelData.activity || ""
                         readonly property string lastTool: modelData.tool || ""
                         readonly property string toolText: {
@@ -1357,8 +1356,8 @@ Item {
                             // treatment, not the Conductor's ctx/up pulse line.
                             // Elapsed tallied plain in aegean; agent rows add
                             // the CONTEXT-WINDOW METER — bar + percent + count
-                            // in the dock's [▓░] ASCII-gauge grammar (AoideBar
-                            // battBar / MetersGadget barFill), zero footprint
+                            // in the dock's [▓░] ASCII-gauge grammar
+                            // (meters.qml's barFill), zero footprint
                             // until an assistant turn publishes usage.
                             Item {
                                 width: parent.width

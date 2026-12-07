@@ -7,8 +7,7 @@
 // expansion, CONTRACTS.md §5) — ownership moved from the shell to sonata's
 // score. Live: sonata's own `widgets/dock.qml` embeds
 // `WidgetSlot { slot: "conductor" }` in its gadget column (slots.md's wired
-// table). The shell's ConductorGadget.qml stays in the tree but is no
-// longer instantiated by anything.
+// table).
 //
 // THE PROGRAM — the roster reads as a CONCERT PLAYBILL: a pantheon entablature
 // over a hall of collapsible per-project FOLDERS, each folder a numbered
@@ -16,7 +15,7 @@
 // beneath. Self-contained: this file owns its data read (state/stage/
 // sessions.json + projects.json + hooks.json + notifications.json, QS_STAGE
 // honoured), its model
-// build, and its card UI. Nothing here is shared with TerminalsGadget — that temple keeps its
+// build, and its card UI. Nothing here is shared with terminals.qml — that temple keeps its
 // own, untouched pattern.
 //
 // ── The entablature (the pantheon) ─────────────────────────────────────────
@@ -1322,7 +1321,7 @@ Item {
                         color: theme.paletteFg
                     }
                     Text {                       // the source tag IS the recheck
-                                                 // button — UsageGadget's hover-
+                                                 // button — usage.qml's hover-
                                                  // morph idiom, one reserved
                                                  // right-anchored slot: hovering
                                                  // swaps the inscription for the
@@ -2278,22 +2277,17 @@ Item {
                     anchors.verticalCenter: lampBox.verticalCenter
                     anchors.verticalCenterOffset: 2
                     // WORKING + claude → cycles the same reverse-
-                    // engineered spinner glyphs/timing as UsageGadget's ❋
+                    // engineered spinner glyphs/timing as usage.qml's ❋
                     // (hazards §1: already live-verified at this face,
-                    // "Noto Sans Symbols 2" — new size/context here, 9px
+                    // "Noto Sans Symbols 2" — new size/context here, 10px
                     // inline vs 26px standalone spark, so still live-checked
-                    // rather than assumed). NOT reusing UsageGadget's
-                    // glyphYOffset/wobble table — that was calibrated for a
-                    // spark centred against its own wordmark sibling, a
-                    // different enough context; this tag keeps its plain
-                    // verticalCenter, unchanged. Duplicated rather than
+                    // rather than assumed). Duplicated rather than
                     // extracted into a shared component: the part that IS
                     // shared (the glyph array + hold-first/last timing) is
-                    // small, the part that would NOT transfer (Y-correction)
-                    // is the bigger half of the source, and a new shared
-                    // component reopens hazards §3's same-directory dynamic-
-                    // resolution risk for two call sites. Flag: a third call
-                    // site would tip this toward extraction.
+                    // small, and a new shared component reopens hazards §3's
+                    // same-directory dynamic-resolution risk for two call
+                    // sites. Flag: a third call site would tip this toward
+                    // extraction.
                     readonly property bool spinning: card.cardWorking
                         && card.agentName.toLowerCase() === "claude"
                     readonly property var spinGlyphs: ["·", "✻", "✽", "✶", "✳", "✢"]
@@ -2302,16 +2296,9 @@ Item {
                     // one as `spinning` flipping true, so this binding does
                     // see frame===-1 transiently — spinGlyphs[-1] is
                     // undefined, which QML logs assigning to a QString.
-                    // UsageGadget's own spinner sidesteps this by writing
-                    // clef.text imperatively inside onTriggered instead of
-                    // binding it reactively; kept this one declarative and
-                    // just guarded the fallback, rather than also moving the
-                    // non-spinning "ϟ" branch off a ternary to match exactly
-                    // (hazards §3: a property both bound and written breaks
-                    // on first write, so that switch is not a small one).
                     text: hookTag.spinning ? (hookTag.spinGlyphs[hookSpin.frame] || "ϟ") : "ϟ"
                     // "·" (U+00B7 MIDDLE DOT) isn't in Noto Sans Symbols 2 —
-                    // same gap UsageGadget's clef hit at 26px, just quieter
+                    // same gap usage.qml's clef hits at 26px, just quieter
                     // here at 10px rather than actually invisible. Same fix:
                     // that one frame reads from faceMono regardless of
                     // spinning state (resting "ϟ" was already faceMono).

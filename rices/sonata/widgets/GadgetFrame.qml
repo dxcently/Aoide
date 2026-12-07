@@ -19,7 +19,7 @@
 // All colors from theme (zero hardcoded hex).
 //
 // Usage (default property → children land in the body):
-//   GadgetFrame { theme: theme; title: "conductor.control"; ConductorGadget { … } }
+//   GadgetFrame { theme: theme; title: "conductor.control"; Column { … } }
 
 import QtQuick
 

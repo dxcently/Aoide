@@ -396,9 +396,8 @@ none a stub (see
 `aoide conductor` command (also real; the liveness-reap predicate now lives in
 its own `reap.rs` module, split out of `graph.rs`). `pkgs.aoide` carries unit
 tests across the crate (above). The QML tree's non-stub surfaces: the
-[[Gadget-Dock]] files (`AoidePanel.qml`, `GadgetFrame.qml`,
-`ConductorGadget.qml`, `TerminalsGadget.qml`, `MetersGadget.qml`,
-`PowerVitalsGadget.qml`), `AoideLauncher.qml` (the launcher), and
+[[Gadget-Dock]] files (sonata's `dock.qml` and the gadget bodies its
+slots load), `AoideLauncher.qml` (the launcher), and
 `AoideNotifications.qml` (the notification daemon — per-card body from the
 rice's `widgets/notifications.qml`) —
 across the strillix lane's nine `owner = "quickshell"` surfaces (bar, notifications,
