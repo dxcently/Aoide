@@ -480,7 +480,10 @@
   (CONTRACTS.md §4) from a thread and an event-socket connection of its own: once each
   burst of events ends (10 ms quiet, 50 ms at most) and on each 5 s tick when the model
   changed, and on each reconnect. A failed connect to the event socket leaves the empty
-  desktop in the file. It reads the compositor through `client.rs` and nothing of core's.
+  desktop in the file. The bridge's `desktoprefresh` rebuilds it at once
+  (`refresh_desktop`): the thread and the bridge share the model behind one `Mutex`, and
+  the thread holds it for one note or one rebuild, never while it waits for an event. It
+  reads the compositor through `client.rs` and nothing of core's.
   Urgency comes only from events, so `desktop.rs` keeps the urgent windows itself, each
   mark as long as Hyprland keeps its hint: through an unmap, until the window takes
   focus or is gone. A mark is tied to its window's `stableId`, never to the address
@@ -499,8 +502,10 @@
   `commands::all()`.
 - **A new desktop verb** is one `Verb` entry in `bridge::VERBS`, its arm in
   `bridge::parse_command`, and its serve function beside the domain module it
-  drives. The same commit updates `ShellBridge.qml`'s protocol comment and the
-  socket-command list in `docs/Aoide-Wiki/concepts/cli/Doors-and-Nodes.md`.
+  drives. The same commit gives it its entry in `ShellBridge.qml`'s `routes` (and
+  in the protocol comment when the verb answers), adds it to the desktop set in
+  `tests/quickshell-seam/run.sh`, and adds it to the socket-command list in
+  `docs/Aoide-Wiki/concepts/cli/Doors-and-Nodes.md`.
 - **A new special-cased command** extends the `special` closure passed to
   `aoide_protocol::door::run` in `run_strillix`.
 - **A new reader of desktop entries** (the planned `strx launch`) calls

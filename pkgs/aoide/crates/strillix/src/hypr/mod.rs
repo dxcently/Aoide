@@ -19,9 +19,10 @@ pub(crate) mod testutil;
 mod tests;
 
 pub use client::hyprctl_clients;
-pub use desktop::run_desktop_model;
+pub use desktop::{refresh_desktop, run_desktop_model};
 pub use focus::{
-    focus_session, focus_window, focus_workspace, focused_workspace, FocusError, NO_COMPOSITOR,
+    focus_monitor, focus_session, focus_window, focus_workspace, focused_workspace, toggle_special,
+    FocusError, NO_COMPOSITOR,
 };
 pub use listener::{hypr_event_socket_path, run_hypr_window_listener, HyprWindowEvent};
 pub use watch::{follow_window_events, WatchEnd, WatchEvent};

@@ -3,7 +3,7 @@
 // Quickshell's side of the shellbridge IPC channel. All outbound commands
 // (session-jump, rice preview triggers, etc.) go through here. Quickshell
 // never calls hyprctl directly; it sends a command object to shellbridge and
-// shellbridge dispatches to hyprctl.
+// shellbridge dispatches to the compositor.
 //
 // Protocol: newline-delimited JSON. Each command is a JSON object with a
 // "cmd" field and payload fields. Two sockets under $XDG_RUNTIME_DIR (falling
@@ -40,6 +40,10 @@ QtObject {
     readonly property var routes: ({
         focussession: "desktop",
         focuswindow: "desktop",
+        focusworkspace: "desktop",
+        focusmonitor: "desktop",
+        togglespecial: "desktop",
+        desktoprefresh: "desktop",
         power: "desktop",
         component: "desktop",
         ricemode: "desktop",
@@ -98,6 +102,39 @@ QtObject {
         sendCommand({
             cmd: "focuswindow",
             address: address
+        })
+    }
+
+    // ── Desktop jumps ──────────────────────────────────────────────────────
+    // Each names its target as stage/desktop.json does: a workspace by its
+    // `key` (a `special:<name>` key opens that special workspace), a monitor
+    // by its `name`. toggleSpecial shows a special workspace on the focused
+    // monitor, or hides it when it shows there. refreshDesktop asks the
+    // bridge to rebuild stage/desktop.json now instead of at the next event.
+    function focusWorkspace(key) {
+        sendCommand({
+            cmd: "focusworkspace",
+            workspace: key
+        })
+    }
+
+    function focusMonitor(name) {
+        sendCommand({
+            cmd: "focusmonitor",
+            monitor: name
+        })
+    }
+
+    function toggleSpecial(key) {
+        sendCommand({
+            cmd: "togglespecial",
+            workspace: key
+        })
+    }
+
+    function refreshDesktop() {
+        sendCommand({
+            cmd: "desktoprefresh"
         })
     }
 

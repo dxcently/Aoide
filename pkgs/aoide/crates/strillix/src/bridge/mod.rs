@@ -42,6 +42,10 @@ pub static SOCKET: Socket = Socket { verbs: VERBS, log: audit_log, front: None }
 pub const VERBS: &[Verb] = &[
     Verb { cmd: "focuswindow", serve: serve_line },
     Verb { cmd: "focussession", serve: serve_line },
+    Verb { cmd: "focusworkspace", serve: serve_line },
+    Verb { cmd: "focusmonitor", serve: serve_line },
+    Verb { cmd: "togglespecial", serve: serve_line },
+    Verb { cmd: "desktoprefresh", serve: serve_line },
     Verb { cmd: "power", serve: serve_line },
     Verb { cmd: "component", serve: serve_line },
     Verb { cmd: "ricemode", serve: serve_line },
@@ -66,6 +70,22 @@ pub enum BridgeCommand {
     /// no session (a window no session runs in) sends `focuswindow` with its
     /// address instead.
     FocusSession { session_id: String },
+    /// `{ "cmd": "focusworkspace", "workspace": "<key>" }` — switch to a workspace by its `key`
+    /// in `stage/desktop.json`; a `special:<name>` key opens that special workspace.
+    /// Fire-and-forget, like [`Self::Focus`]. See [`crate::hypr::focus_workspace`].
+    FocusWorkspace { workspace: String },
+    /// `{ "cmd": "focusmonitor", "monitor": "<name>" }` — move focus to a monitor by its `name`
+    /// in `stage/desktop.json`. Fire-and-forget.
+    FocusMonitor { monitor: String },
+    /// `{ "cmd": "togglespecial", "workspace": "special:<name>" }` — show a special workspace on
+    /// the focused monitor, or hide it when it shows there. Fire-and-forget; a key that is not a
+    /// special workspace's is refused, and the refusal audited. See
+    /// [`crate::hypr::toggle_special`].
+    ToggleSpecial { workspace: String },
+    /// `{ "cmd": "desktoprefresh" }` — rebuild `stage/desktop.json` at once instead of at the
+    /// next event or tick. Fire-and-forget, and not audited: it reads the compositor and moves
+    /// nothing.
+    DesktopRefresh,
     /// `{ "cmd": "power", "action": "lock|logout|suspend|hibernate|reboot|shutdown" }`
     /// — a system action from the Exodos powermenu (AoideExodos.qml). QML never
     /// shells out; this command is the gate through which the six endings reach
@@ -175,6 +195,19 @@ pub fn parse_command(line: &str) -> Option<BridgeCommand> {
             }
             Some(BridgeCommand::FocusSession { session_id })
         }
+        "focusworkspace" => {
+            let workspace = desktop_name(&v, "workspace")?;
+            Some(BridgeCommand::FocusWorkspace { workspace })
+        }
+        "focusmonitor" => {
+            let monitor = desktop_name(&v, "monitor")?;
+            Some(BridgeCommand::FocusMonitor { monitor })
+        }
+        "togglespecial" => {
+            let workspace = desktop_name(&v, "workspace")?;
+            Some(BridgeCommand::ToggleSpecial { workspace })
+        }
+        "desktoprefresh" => Some(BridgeCommand::DesktopRefresh),
         "power" => {
             let action = v
                 .get("action")
@@ -203,6 +236,14 @@ pub fn parse_command(line: &str) -> Option<BridgeCommand> {
         }
         _ => None,
     }
+}
+
+/// A workspace key or monitor name from `field` of a desktop line: a string with at least one
+/// character and no control character, taken as it stands, since a key is matched exactly. Lua
+/// reads no JSON `\u` escape, so a control character could not reach the compositor as written.
+fn desktop_name(v: &Value, field: &str) -> Option<String> {
+    let name = v.get(field)?.as_str()?;
+    (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_string())
 }
 
 /// Serve ONE desktop line: parse it and act on it. An arm that took the
@@ -234,53 +275,43 @@ pub(crate) fn serve_line(line: &str, reply: &mut Option<UnixStream>) -> Flow {
             return Flow::Answered;
         }
 
-        Some(BridgeCommand::Focus { address }) => match crate::hypr::focus_window(&address) {
-            Ok(()) => {
-                let _ = daemon::audit(
-                    &audit_log(),
-                    daemon::Door::Daemon,
-                    daemon::EventClass::Audit,
-                    "shellbridge",
-                    "focus",
-                    &format!("focused window {address}"),
-                );
-            }
-            Err(e) => {
-                let _ = daemon::audit(
-                    &audit_log(),
-                    daemon::Door::Daemon,
-                    daemon::EventClass::Audit,
-                    "shellbridge",
-                    "focus-failed",
-                    &format!("{} ({}): {}", address, e.reason, e.message),
-                );
-            }
-        },
+        Some(BridgeCommand::Focus { address }) => audit_focus(
+            "focus",
+            crate::hypr::focus_window(&address),
+            &format!("focused window {address}"),
+            &address,
+        ),
 
-        Some(BridgeCommand::FocusSession { session_id }) => {
-            match crate::hypr::focus_session(&session_id) {
-                Ok(()) => {
-                    let _ = daemon::audit(
-                        &audit_log(),
-                        daemon::Door::Daemon,
-                        daemon::EventClass::Audit,
-                        "shellbridge",
-                        "focus",
-                        &format!("focused session {session_id}"),
-                    );
-                }
-                Err(e) => {
-                    let _ = daemon::audit(
-                        &audit_log(),
-                        daemon::Door::Daemon,
-                        daemon::EventClass::Audit,
-                        "shellbridge",
-                        "focus-failed",
-                        &format!("session {} ({}): {}", session_id, e.reason, e.message),
-                    );
-                }
-            }
-        }
+        Some(BridgeCommand::FocusSession { session_id }) => audit_focus(
+            "focus",
+            crate::hypr::focus_session(&session_id),
+            &format!("focused session {session_id}"),
+            &format!("session {session_id}"),
+        ),
+
+        Some(BridgeCommand::FocusWorkspace { workspace }) => audit_focus(
+            "focus",
+            crate::hypr::focus_workspace(&workspace),
+            &format!("focused workspace {workspace}"),
+            &format!("workspace {workspace}"),
+        ),
+
+        Some(BridgeCommand::FocusMonitor { monitor }) => audit_focus(
+            "focus",
+            crate::hypr::focus_monitor(&monitor),
+            &format!("focused monitor {monitor}"),
+            &format!("monitor {monitor}"),
+        ),
+
+        Some(BridgeCommand::ToggleSpecial { workspace }) => audit_focus(
+            "togglespecial",
+            crate::hypr::toggle_special(&workspace),
+            &format!("toggled {workspace}"),
+            &workspace,
+        ),
+
+        // A read of the compositor that moves nothing, so nothing is audited.
+        Some(BridgeCommand::DesktopRefresh) => crate::hypr::refresh_desktop(),
 
         Some(BridgeCommand::Power { action }) => match dispatch_power(action) {
             Ok(()) => {
@@ -457,6 +488,31 @@ pub(crate) fn serve_line(line: &str, reply: &mut Option<UnixStream>) -> Flow {
     Flow::Next
 }
 
+/// Audit one jump: `event` with `done` when the compositor took it, or `<event>-failed` with
+/// `<target> (<reason>): <message>` when it did not.
+fn audit_focus(
+    event: &str,
+    outcome: Result<(), crate::hypr::FocusError>,
+    done: &str,
+    target: &str,
+) {
+    let (event, message) = match outcome {
+        Ok(()) => (event.to_string(), done.to_string()),
+        Err(e) => (
+            format!("{event}-failed"),
+            format!("{target} ({}): {}", e.reason, e.message),
+        ),
+    };
+    let _ = daemon::audit(
+        &audit_log(),
+        daemon::Door::Daemon,
+        daemon::EventClass::Audit,
+        "shellbridge",
+        &event,
+        &message,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,6 +561,81 @@ mod tests {
         assert_eq!(parse_command(r#"{"cmd":"focuswindow","address":""}"#), None);
         assert_eq!(parse_command(r#"{"cmd":"focuswindow","address":"   "}"#), None);
         assert_eq!(parse_command(r#"{"cmd":"focuswindow"}"#), None);
+    }
+
+    /// A desktop jump takes its key or name as a string, as it stands; an empty one, one that is
+    /// not a string, and one holding a control character are dropped. `desktoprefresh` takes no
+    /// field.
+    #[test]
+    fn parse_command_takes_the_desktop_jumps() {
+        assert_eq!(
+            parse_command(r#"{"cmd":"focusworkspace","workspace":"chat"}"#),
+            Some(BridgeCommand::FocusWorkspace {
+                workspace: "chat".to_string()
+            })
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"focusmonitor","monitor":"DP-1"}"#),
+            Some(BridgeCommand::FocusMonitor {
+                monitor: "DP-1".to_string()
+            })
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"togglespecial","workspace":"special:scratch"}"#),
+            Some(BridgeCommand::ToggleSpecial {
+                workspace: "special:scratch".to_string()
+            })
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"desktoprefresh"}"#),
+            Some(BridgeCommand::DesktopRefresh)
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"focusworkspace","workspace":""}"#),
+            None
+        );
+        assert_eq!(
+            parse_command(r#"{"cmd":"focusworkspace","workspace":4}"#),
+            None
+        );
+        assert_eq!(parse_command(r#"{"cmd":"focusmonitor"}"#), None);
+        assert_eq!(
+            parse_command(r#"{"cmd":"togglespecial","workspace":"special:a\nb"}"#),
+            None
+        );
+    }
+
+    /// A jump the compositor does not take is audited as `<event>-failed`, with its target, the
+    /// stable reason and the message.
+    #[test]
+    fn a_failed_jump_is_audited_with_its_target_and_reason() {
+        use crate::bridge::testutil::env_lock;
+        use crate::hypr::testutil::{unique_stage, EnvVars};
+
+        let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _env = EnvVars::save(&["STRILLIX_ROOT", "HYPRLAND_INSTANCE_SIGNATURE"]);
+        let root = unique_stage("bridge-jump-audit");
+        std::env::set_var("STRILLIX_ROOT", &root);
+        std::env::remove_var("HYPRLAND_INSTANCE_SIGNATURE");
+        let mut reply = None;
+        serve_line(r#"{"cmd":"focusworkspace","workspace":"4"}"#, &mut reply);
+        serve_line(r#"{"cmd":"togglespecial","workspace":"chat"}"#, &mut reply);
+        let trail: Vec<Value> = std::fs::read_to_string(root.join("log"))
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(trail.len(), 2, "{trail:?}");
+        assert_eq!(trail[0]["status"], "focus-failed");
+        assert_eq!(
+            trail[0]["message"],
+            "workspace 4 (hyprctl-unavailable): Hyprland's request socket did not answer"
+        );
+        assert_eq!(trail[1]["status"], "togglespecial-failed");
+        assert_eq!(
+            trail[1]["message"],
+            "chat (not-special): chat is not a special workspace"
+        );
     }
 
     /// The desktop socket answers no core verb. A `sessiontrace` line it cannot serve is

@@ -2,7 +2,8 @@
 //! and windows the compositor shows, so a widget reads the desktop from one file and needs no
 //! compositor connection of its own. A thread of its own follows its own `socket2` connection,
 //! rebuilds the model from the request socket once each burst of events ends, and writes it whole
-//! when it changed ([`Desktop`]). Core is not told.
+//! when it changed ([`Desktop`]). The bridge's `desktoprefresh` rebuilds it at once
+//! ([`refresh_desktop`]). Core is not told.
 
 use super::client::request;
 use super::door::Latch;
@@ -12,7 +13,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// A burst of events ends once the event socket has been quiet for `QUIET`, and `BURST` after its
@@ -219,39 +221,49 @@ impl Desktop {
             ),
         }
     }
+}
 
-    /// Follow one connection until it ends: each event is noted, and the model is rebuilt when its
-    /// burst ends and on each `TICK` with no event. A line a timed-out read cut short is kept, and
-    /// the next read finishes it.
-    fn follow(&mut self, stream: UnixStream, file: &Path) {
-        let mut reader = BufReader::new(stream);
-        let mut line = Vec::new();
-        let mut first = None;
-        loop {
-            let Some(wait) = read_wait(first, Instant::now()) else {
+/// Follow one connection until it ends: each event is noted, and the model is rebuilt when its
+/// burst ends and on each `TICK` with no event. The model is locked for one note or one rebuild,
+/// never while it waits for an event, so [`refresh_desktop`] can rebuild it between events. A
+/// line a timed-out read cut short is kept, and the next read finishes it.
+fn follow(model: &Mutex<Desktop>, stream: UnixStream, file: &Path) {
+    let lock = || model.lock().unwrap_or_else(|e| e.into_inner());
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    let mut first = None;
+    loop {
+        let Some(wait) = read_wait(first, Instant::now()) else {
+            first = None;
+            lock().rebuild(file);
+            continue;
+        };
+        if reader.get_ref().set_read_timeout(Some(wait)).is_err() {
+            return;
+        }
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) => return,
+            Ok(_) if line.ends_with(b"\n") => {
+                lock().note(&String::from_utf8_lossy(&line));
+                line.clear();
+                first.get_or_insert_with(Instant::now);
+            }
+            Ok(_) => {}
+            Err(e) if is_read_timeout(&e) => {
                 first = None;
-                self.rebuild(file);
-                continue;
-            };
-            if reader.get_ref().set_read_timeout(Some(wait)).is_err() {
-                return;
+                lock().rebuild(file);
             }
-            match reader.read_until(b'\n', &mut line) {
-                Ok(0) => return,
-                Ok(_) if line.ends_with(b"\n") => {
-                    self.note(&String::from_utf8_lossy(&line));
-                    line.clear();
-                    first.get_or_insert_with(Instant::now);
-                }
-                Ok(_) => {}
-                Err(e) if is_read_timeout(&e) => {
-                    first = None;
-                    self.rebuild(file);
-                }
-                Err(_) => return,
-            }
+            Err(_) => return,
         }
     }
+}
+
+/// The model [`run_desktop_model`] keeps, which [`refresh_desktop`] rebuilds too.
+static MODEL: OnceLock<Mutex<Desktop>> = OnceLock::new();
+
+/// `$STRILLIX_ROOT/stage/desktop.json`.
+fn desktop_file() -> PathBuf {
+    strillix_rice::paths::stage_dir().join("desktop.json")
 }
 
 /// Keep the desktop model FOREVER: the shellbridge service spawns this on its own thread, beside
@@ -260,22 +272,26 @@ impl Desktop {
 /// the file, not one that is gone, and the failure is logged once. With no Hyprland signature or
 /// runtime dir the empty desktop is written once and the thread returns.
 pub fn run_desktop_model() {
-    let file = strillix_rice::paths::stage_dir().join("desktop.json");
+    let file = desktop_file();
     let empty = || model(&[], &[], &[], &Value::Null, &Value::Null, &BTreeMap::new());
-    let mut desktop = Desktop::default();
+    let shared = MODEL.get_or_init(Mutex::default);
+    let lock = || shared.lock().unwrap_or_else(|e| e.into_inner());
     let Some(sock) = hypr_event_socket_path() else {
-        desktop.settle(empty(), &file);
+        lock().settle(empty(), &file);
         return;
     };
     loop {
         match UnixStream::connect(&sock) {
             Ok(stream) => {
+                let mut desktop = lock();
                 desktop.latch.recovered("desktop-connect");
                 desktop.written = None;
                 desktop.rebuild(&file);
-                desktop.follow(stream, &file);
+                drop(desktop);
+                follow(shared, stream, &file);
             }
             Err(e) => {
+                let mut desktop = lock();
                 desktop.latch.problem(
                     "desktop-connect",
                     &format!("[strillix/shellbridge] hypr event socket connect failed for the desktop model ({e}); retrying"),
@@ -287,11 +303,20 @@ pub fn run_desktop_model() {
     }
 }
 
+/// Rebuild the model at once, as the end of a burst does, and write it when it changed: the
+/// bridge's `desktoprefresh`. Nothing happens before [`run_desktop_model`] has started.
+pub fn refresh_desktop() {
+    if let Some(shared) = MODEL.get() {
+        let mut desktop = shared.lock().unwrap_or_else(|e| e.into_inner());
+        desktop.rebuild(&desktop_file());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::bridge::testutil::env_lock;
-    use crate::hypr::testutil::{fake_hypr_clients, unique_stage, EnvVars};
+    use crate::hypr::testutil::{fake_hypr_answers, fake_hypr_clients, unique_stage, EnvVars};
     use std::sync::{Arc, Mutex};
 
     /// Marks on `addresses`, none of them tied to a window yet.
@@ -535,11 +560,11 @@ mod tests {
             std::thread::sleep(QUIET * 10);
             compositor.write_all(b"3\n").unwrap();
         });
-        let mut desktop = Desktop::default();
+        let desktop = Mutex::new(Desktop::default());
         let file = unique_stage("desktop-follow").join("desktop.json");
-        desktop.follow(events, &file);
+        follow(&desktop, events, &file);
         writer.join().unwrap();
-        assert_eq!(desktop.urgent, marks(&["0xc3"]));
+        assert_eq!(desktop.into_inner().unwrap().urgent, marks(&["0xc3"]));
     }
 
     /// Between bursts a read waits the tick. Within one it waits the quiet gap, cut so the burst
@@ -589,5 +614,47 @@ mod tests {
         std::fs::remove_file(&blocked).unwrap();
         desktop.settle(empty.clone(), &unwritable);
         assert_eq!(read(&unwritable), empty);
+    }
+
+    /// The bridge's `desktoprefresh` rebuilds the model at once: when it returns, the file holds
+    /// the desktop the compositor shows.
+    #[test]
+    fn a_refresh_writes_the_desktop_at_once() {
+        let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let (clients, workspaces, monitors, active, devices) = compositor();
+        let none = marks(&[]);
+        let shown = model(&clients, &workspaces, &monitors, &active, &devices, &none);
+        let answers = json!({
+            "ja/clients": clients,
+            "j/workspaces": workspaces,
+            "j/monitors": monitors,
+            "j/activewindow": active,
+            "j/devices": devices,
+        });
+        let (_socket, _root) = fake_hypr_answers("desktop-refresh", move |request| {
+            answers.get(request).map(Value::to_string)
+        });
+        MODEL.get_or_init(Mutex::default);
+        refresh_desktop();
+        let written = std::fs::read_to_string(desktop_file()).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&written).unwrap(), shown);
+    }
+
+    /// While `follow` waits for an event the model is free, so a refresh is never held behind
+    /// the wait.
+    #[test]
+    fn the_model_is_free_while_a_read_waits() {
+        let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _env = EnvVars::save(&["HYPRLAND_INSTANCE_SIGNATURE"]);
+        std::env::remove_var("HYPRLAND_INSTANCE_SIGNATURE");
+        let (compositor, events) = UnixStream::pair().unwrap();
+        let desktop = Arc::new(Mutex::new(Desktop::default()));
+        let followed = Arc::clone(&desktop);
+        let file = unique_stage("desktop-free").join("desktop.json");
+        let follower = std::thread::spawn(move || follow(&followed, events, &file));
+        std::thread::sleep(QUIET * 10);
+        assert!(desktop.try_lock().is_ok(), "held while a read waits");
+        drop(compositor);
+        follower.join().unwrap();
     }
 }

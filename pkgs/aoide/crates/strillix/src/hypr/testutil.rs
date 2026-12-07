@@ -143,6 +143,18 @@ pub(crate) fn fake_hypr_clients(
     tag: &str,
     clients: impl Fn() -> Value + Send + 'static,
 ) -> (HyprSocket, PathBuf) {
+    fake_hypr_answers(tag, move |request| {
+        matches!(request, "j/clients" | "ja/clients").then(|| clients().to_string())
+    })
+}
+
+/// The fake request socket with the answers the caller gives: `answer` runs on each request, and
+/// what it returns is written back as the reply; a request it answers `None` gets no reply.
+#[cfg(unix)]
+pub(crate) fn fake_hypr_answers(
+    tag: &str,
+    answer: impl Fn(&str) -> Option<String> + Send + 'static,
+) -> (HyprSocket, PathBuf) {
     use std::io::{Read, Write};
     use std::os::unix::net::UnixListener;
     let root = unique_stage(tag);
@@ -170,10 +182,10 @@ pub(crate) fn fake_hypr_clients(
                     Ok((mut conn, _)) => {
                         conn.set_nonblocking(false).unwrap();
                         conn.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-                        let mut request = [0u8; 64];
+                        let mut request = [0u8; 4096];
                         let n = conn.read(&mut request).unwrap_or(0);
-                        if matches!(&request[..n], b"j/clients" | b"ja/clients") {
-                            let _ = conn.write_all(clients().to_string().as_bytes());
+                        if let Some(reply) = answer(&String::from_utf8_lossy(&request[..n])) {
+                            let _ = conn.write_all(reply.as_bytes());
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {

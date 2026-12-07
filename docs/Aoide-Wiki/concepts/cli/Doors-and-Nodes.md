@@ -149,7 +149,11 @@ strx shellbridge [--run] [--json]
   (`state: "error"`, data `{socket, stageDir, wrote}`). Socket commands
   (the core verbs in `pkgs/aoide/crates/conduct/src/shellbridge.rs`, the desktop
   verbs in `pkgs/aoide/crates/strillix/src/bridge/`): `focuswindow` /
-  `focussession` (Hyprland jump via `crate::graph`), `power`
+  `focussession` (Hyprland jump via `crate::hypr`), `focusworkspace` /
+  `focusmonitor` / `togglespecial` (a workspace by its `stage/desktop.json`
+  `key`, a monitor by its `name`, a special workspace shown on the focused
+  monitor or hidden there: one Lua dispatch each on Hyprland's request socket),
+  `desktoprefresh` (rebuilds `stage/desktop.json` at once), `power`
   (`lock|logout|suspend|hibernate|reboot|shutdown` → the compositor's
   `hl.dsp.exec_cmd("strillix lock")` (so the locker never inherits this
   unit's NoNewPrivileges), `hl.dsp.exit()`, or `systemctl suspend|hibernate|reboot|poweroff`,

@@ -1,7 +1,9 @@
-//! The desktop's focus verbs: jump to a window, a session's window, or a workspace, and read
-//! the focused workspace. Each is one `hyprctl dispatch` (or one client read) over the request
+//! The desktop's focus verbs: jump to a window, a session's window, a workspace or a monitor,
+//! show or hide a special workspace, and read the focused workspace. A window jump and the
+//! focused-workspace read run `hyprctl`; every other jump is one Lua dispatch on the request
 //! socket. Refusals carry a stable reason so the bridge can say what happened.
 
+use super::client::exchange;
 use aoide_conduct::graph::normalize_addr;
 use aoide_conduct::shellbridge::{outcome_triple, run_core_step, safe_session_id};
 use serde_json::Value;
@@ -48,11 +50,10 @@ pub fn focused_workspace() -> Option<i64> {
     v.get("id").and_then(Value::as_i64)
 }
 
-/// A structured failure from [`focus_window`]. `reason` is a stable machine
-/// code (`hyprctl-unavailable` / `hyprctl-failed` / `window-not-found` /
-/// `no-window-address`) reused verbatim by every focus-jump caller's own
-/// error envelope (the `strillix focus session` verb and the bridge's socket
-/// loop).
+/// A structured failure from a jump. `reason` is a stable machine code
+/// (`hyprctl-unavailable` / `hyprctl-failed` / `window-not-found` /
+/// `no-window-address` / `not-special`) reused verbatim by every focus-jump caller's own
+/// error envelope (the `strillix focus session` verb and the bridge's socket loop).
 #[derive(Debug, Clone)]
 pub struct FocusError {
     pub reason: &'static str,
@@ -138,7 +139,7 @@ pub fn focus_window(addr: &str) -> Result<(), FocusError> {
 /// empty address (the bug this fixes: the old socket command took a window address, but
 /// the widgets passed a sessionId, so every tracked-row jump silently no-op'd as
 /// `window-not-found`). Prefers the exact `windowAddress` (which also brings its
-/// workspace forward); if that isn't resolved yet but the `workspace` is known, falls
+/// workspace forward); if that isn't resolved yet but a numbered `workspace` is known, falls
 /// back to switching to that workspace. Both come from one `aoide session show <id>`,
 /// exec'd directly: that verb reads core's stage and needs no aoided, so this runs
 /// whether or not aoided listens. It does not panic — a socket loop calls it on
@@ -178,9 +179,11 @@ pub fn focus_session(id: &str) -> Result<(), FocusError> {
         return focus_window(window);
     }
     // The window isn't resolved yet (discovery is best-effort), but if we know
-    // the workspace we can still take the user there.
-    if let Some(ws) = data.get("workspace").and_then(Value::as_i64) {
-        return focus_workspace(ws);
+    // the workspace we can still take the user there: a numbered one, the only
+    // kind whose id is also its selector.
+    let workspace = data.get("workspace").and_then(Value::as_i64);
+    if let Some(ws) = workspace.filter(|ws| *ws > 0) {
+        return focus_workspace(&ws.to_string());
     }
     Err(FocusError {
         reason: "no-window-address",
@@ -188,34 +191,80 @@ pub fn focus_session(id: &str) -> Result<(), FocusError> {
     })
 }
 
-/// Switch to a Hyprland workspace by numeric id (`hl.dsp.focus` with a
-/// `workspace`) — the fallback jump for a session whose window address isn't resolved
-/// yet but whose workspace is known. Structured `Err` on a missing/failed
-/// hyprctl; never panics.
-pub fn focus_workspace(ws: i64) -> Result<(), FocusError> {
-    match std::process::Command::new("hyprctl")
-        .args(["dispatch", &format!("hl.dsp.focus({{ workspace = {ws} }})")])
-        .output()
-    {
-        Err(e) => Err(FocusError {
+/// Switch to a workspace by its `key` in `stage/desktop.json` (CONTRACTS.md §4): the number of a
+/// numbered workspace, the name of a named one, `special:<name>` for a special one, which this
+/// opens on the focused monitor. A key that names no workspace yet makes it, as Hyprland's own
+/// workspace jump does. The bridge's `focusworkspace` runs it, and so does a session jump whose
+/// window address isn't resolved yet but whose numbered workspace is known. Never panics.
+pub fn focus_workspace(key: &str) -> Result<(), FocusError> {
+    let workspace = lua_string(&workspace_selector(key));
+    dispatch(&format!("hl.dsp.focus({{ workspace = {workspace} }})"))
+}
+
+/// Move focus to a monitor by its `name` in `stage/desktop.json`: the bridge's `focusmonitor`.
+pub fn focus_monitor(name: &str) -> Result<(), FocusError> {
+    let monitor = lua_string(name);
+    dispatch(&format!("hl.dsp.focus({{ monitor = {monitor} }})"))
+}
+
+/// Show a special workspace on the focused monitor, or hide it when it shows there: the bridge's
+/// `togglespecial`. `key` is its `key` in `stage/desktop.json`, `special:<name>`; any other key
+/// is refused as `not-special` and nothing is sent. So is `special:` with no name, which
+/// Hyprland would read as its default special workspace.
+pub fn toggle_special(key: &str) -> Result<(), FocusError> {
+    let Some(name) = key.strip_prefix("special:").filter(|n| !n.is_empty()) else {
+        return Err(FocusError {
+            reason: "not-special",
+            message: format!("{key} is not a special workspace"),
+        });
+    };
+    let special = lua_string(name);
+    dispatch(&format!("hl.dsp.workspace.toggle_special({special})"))
+}
+
+/// One Lua dispatch on the request socket, framed as `hyprctl dispatch` frames it: Hyprland runs
+/// `/dispatch <lua>` as `hl.dispatch(<lua>)` and answers `ok`. Any other answer is
+/// `hyprctl-failed`, with the answer in the message, and no answer is `hyprctl-unavailable`.
+fn dispatch(lua: &str) -> Result<(), FocusError> {
+    let Some(reply) = exchange(&format!("/dispatch {lua}")) else {
+        return Err(FocusError {
             reason: "hyprctl-unavailable",
-            message: format!("hyprctl unavailable: {e}"),
-        }),
-        Ok(out) if !out.status.success() => Err(FocusError {
+            message: "Hyprland's request socket did not answer".to_string(),
+        });
+    };
+    match String::from_utf8_lossy(&reply).trim() {
+        "ok" => Ok(()),
+        answer => Err(FocusError {
             reason: "hyprctl-failed",
-            message: format!(
-                "hyprctl workspace dispatch failed (exit {:?})",
-                out.status.code()
-            ),
+            message: format!("Hyprland answered: {answer}"),
         }),
-        Ok(_) => Ok(()),
     }
+}
+
+/// Hyprland's selector for the workspace `key` names. A number and a `special:` key select
+/// themselves; a name is `name:<key>`, because Hyprland reads a bare `next`, `+1` or `empty` as
+/// another kind of selector.
+fn workspace_selector(key: &str) -> String {
+    let number = !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit());
+    if number || key.starts_with("special:") {
+        key.to_string()
+    } else {
+        format!("name:{key}")
+    }
+}
+
+/// `text` as a Lua string literal: its JSON form, which Lua reads as the same text when it holds
+/// no control character (the bridge drops a key or name holding one).
+fn lua_string(text: &str) -> String {
+    Value::from(text).to_string()
 }
 
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::bridge::testutil::{env_lock, stub_core_answering};
+    use crate::hypr::testutil::{fake_hypr_answers, EnvVars};
+    use std::sync::{Arc, Mutex};
 
     /// A session core does not know is refused through the door, and the refusal keeps core's own
     /// reason: the desktop reads no `sessions.json` to say so.
@@ -237,5 +286,89 @@ mod tests {
     fn focus_session_refuses_an_id_that_is_not_one_argv_token() {
         let err = focus_session("--json").unwrap_err();
         assert_eq!(err.reason, "no-session-id");
+    }
+
+    /// Each jump is one Lua dispatch on the request socket, framed as `hyprctl dispatch` frames
+    /// it: a workspace by its selector with any quote escaped, a special workspace toggled by its
+    /// bare name, and a session whose window is not known yet by its workspace. An answer other
+    /// than `ok` is `hyprctl-failed`, and a key that is not a special workspace's is refused
+    /// unsent.
+    #[test]
+    fn each_jump_is_one_lua_dispatch_on_the_request_socket() {
+        let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let (_core, _core_root) = stub_core_answering(
+            "focus-dispatch-core",
+            r#"{"status":"ok","command":"session.show","message":"session","data":{"workspace":3}}"#,
+            0,
+        );
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&sent);
+        let (_hypr, _hypr_root) = fake_hypr_answers("focus-dispatch", move |request| {
+            heard.lock().unwrap().push(request.to_string());
+            let answer = if request.contains("HDMI-A-9") {
+                "error: no such monitor"
+            } else {
+                "ok"
+            };
+            Some(answer.to_string())
+        });
+        focus_workspace("4").unwrap();
+        focus_workspace("chat").unwrap();
+        focus_workspace("next").unwrap();
+        focus_workspace(r#"a "b" \c"#).unwrap();
+        focus_workspace("special:scratch").unwrap();
+        toggle_special("special:scratch").unwrap();
+        focus_monitor("DP-1").unwrap();
+        focus_session("4f2a").unwrap();
+        let refused = focus_monitor("HDMI-A-9").unwrap_err();
+        assert_eq!(refused.reason, "hyprctl-failed");
+        assert_eq!(refused.message, "Hyprland answered: error: no such monitor");
+        assert_eq!(toggle_special("chat").unwrap_err().reason, "not-special");
+        let bare = toggle_special("special:").unwrap_err();
+        assert_eq!(bare.reason, "not-special");
+        assert_eq!(
+            *sent.lock().unwrap(),
+            [
+                r#"/dispatch hl.dsp.focus({ workspace = "4" })"#,
+                r#"/dispatch hl.dsp.focus({ workspace = "name:chat" })"#,
+                r#"/dispatch hl.dsp.focus({ workspace = "name:next" })"#,
+                r#"/dispatch hl.dsp.focus({ workspace = "name:a \"b\" \\c" })"#,
+                r#"/dispatch hl.dsp.focus({ workspace = "special:scratch" })"#,
+                r#"/dispatch hl.dsp.workspace.toggle_special("scratch")"#,
+                r#"/dispatch hl.dsp.focus({ monitor = "DP-1" })"#,
+                r#"/dispatch hl.dsp.focus({ workspace = "3" })"#,
+                r#"/dispatch hl.dsp.focus({ monitor = "HDMI-A-9" })"#,
+            ]
+        );
+    }
+
+    /// With no compositor to ask, or one that closes the request unanswered, a jump is
+    /// `hyprctl-unavailable`.
+    #[test]
+    fn a_jump_with_no_compositor_is_unavailable() {
+        let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let _env = EnvVars::save(&["HYPRLAND_INSTANCE_SIGNATURE"]);
+        std::env::remove_var("HYPRLAND_INSTANCE_SIGNATURE");
+        assert_eq!(
+            focus_workspace("1").unwrap_err().reason,
+            "hyprctl-unavailable"
+        );
+        let (_hypr, _hypr_root) = fake_hypr_answers("focus-silent", |_| None);
+        assert_eq!(
+            focus_workspace("1").unwrap_err().reason,
+            "hyprctl-unavailable"
+        );
+    }
+
+    /// A session whose workspace has no positive id is not jumped to by it: only a numbered
+    /// workspace's id is its selector, and Hyprland would read `-98` as a step back.
+    #[test]
+    fn a_session_on_an_unnumbered_workspace_is_not_jumped() {
+        let _guard = env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let show = r#"{"status":"ok","data":{"workspace":-98}}"#;
+        let (_core, _core_root) = stub_core_answering("focus-unnumbered-core", show, 0);
+        let (_hypr, _hypr_root) = fake_hypr_answers("focus-unnumbered", |_| Some("ok".into()));
+        let refused = focus_session("4f2a").unwrap_err();
+        assert_eq!(refused.reason, "no-window-address");
     }
 }

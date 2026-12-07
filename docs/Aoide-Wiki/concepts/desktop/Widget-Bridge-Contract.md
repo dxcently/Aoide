@@ -277,7 +277,9 @@ for Quickshell: render surfaces only]]) applied to the roster widgets:
    it — extend the schema, not the widget.
 3. **One canonical file.** Watch `sessions.json`; treat `hooks.json`/`graph.json`
    as audit/derived.
-4. **Outbound is a narrow socket.** `focussession`/`focuswindow` jumps,
+4. **Outbound is a narrow socket.** `focussession`/`focuswindow` jumps, the
+   desktop jumps (`focusworkspace`/`focusmonitor`/`togglespecial`, by the keys
+   and names in `stage/desktop.json`), its `desktoprefresh` rebuild,
    `send` injection, acknowledged session actions (the session-menu's
    `undying`/`project`/`kill`/`createproject`/`editproject` calls), the bar's
    `workspaceaction` bind and unbind, the read-only `sessiontrace` query

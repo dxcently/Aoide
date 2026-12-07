@@ -20,7 +20,7 @@ are core `aoide` identity, root `AGENTS.md`).
   Dialogs & notices · Agent interfaces · System), adopted by `all()` through
   `Registry::arrange`; bare `strillix`, `--help`, group pages and `guide` read it.
 - `guide` — `strx guide`.
-- `bridge::VERBS` — the nine desktop verbs `strillix shellbridge --run` serves
+- `bridge::VERBS` — the thirteen desktop verbs `strillix shellbridge --run` serves
   through conduct's socket loop; see *The desktop bridge* below.
 - `commands` — strillix's `commands::all()`, pulling in `rice`, `screen`,
   `shellbridge` (its own command, `src/commands/shellbridge.rs`), and
@@ -479,13 +479,13 @@ are core `aoide` identity, root `AGENTS.md`).
 `strillix shellbridge --run` is the desktop process. It serves its own socket,
 `$XDG_RUNTIME_DIR/strillix/bridge.sock`, through
 `aoide_protocol::shellbridge::run_on(&socket_path(), &SOCKET)`. `SOCKET` carries the
-nine desktop verbs (`bridge::VERBS`) and no core arm: the core verbs and the stage
+thirteen desktop verbs (`bridge::VERBS`) and no core arm: the core verbs and the stage
 seeding are aoided's, on `aoide/shellbridge.sock`, and ShellBridge.qml routes each
 cmd to one of the two. The desktop's drops, refusals and verb outcomes land in
 `$STRILLIX_ROOT/log`; core keeps `$AOIDE_ROOT/log`. `bridge/mod.rs` holds the table, `parse_command` and `serve_line`;
 `power.rs`, `component.rs`, `rice.rs` and `workspace.rs` hold the work their verbs
-drive. `focuswindow`, `focussession` and `power` are listed with their wire shapes
-in `docs/Aoide-Wiki/concepts/cli/Doors-and-Nodes.md`.
+drive. `focuswindow`, `focussession`, the desktop jumps and `power` are listed with
+their wire shapes in `docs/Aoide-Wiki/concepts/cli/Doors-and-Nodes.md`.
 
 - `workspaceaction` is a third closed whitelist of its own, two actions
   (`set` / `clear`, `src/bridge/workspace.rs::WorkspaceBinding`) for the bar's bind
@@ -518,6 +518,22 @@ in `docs/Aoide-Wiki/concepts/cli/Doors-and-Nodes.md`.
   `hl.dsp.exec_cmd`, as `power lock` does: a provider's action never
   inherits this unit's NoNewPrivileges. The audit line is `component <slot>
   <verb>: spawned` or the spawn error.
+
+- **The desktop jumps** (`focusworkspace`, `focusmonitor`, `togglespecial`) are
+  fire-and-forget, and each names its target as `stage/desktop.json` does:
+  `{"cmd":"focusworkspace","workspace":"<key>"}` switches to a workspace, and a
+  `special:<name>` key opens that special workspace on the focused monitor;
+  `{"cmd":"focusmonitor","monitor":"<name>"}` moves focus to a monitor;
+  `{"cmd":"togglespecial","workspace":"special:<name>"}` shows the special
+  workspace on the focused monitor, or hides it when it shows there. A key or
+  name is a string taken as it stands, and one that is empty or holds a
+  control character is dropped. Each jump is one Lua dispatch on Hyprland's
+  request socket (`hypr/focus.rs`). Its audit line is `focus` with `focused
+  workspace <key>` or `focused monitor <name>`, or `togglespecial` with
+  `toggled <key>`; a jump the compositor does not take is that event with
+  `-failed` and `<target> (<reason>): <message>`, as for the window and
+  session jumps. `{"cmd":"desktoprefresh"}` rebuilds `stage/desktop.json` at
+  once (`hypr::refresh_desktop`) and is not audited.
 
 - **The RICE menu's four verbs (`src/bridge/rice.rs`: `RiceMenu`,
   `RiceMode`, `RiceDraft`, `RiceDeclare`).** Any click on the bar's RICE cell opens the one
@@ -589,17 +605,17 @@ window and runs no `hyprctl`: it stores what this module reports.
 
 | Module | Owns |
 |---|---|
-| `client.rs` | the request socket: `request`, one JSON request, and `hyprctl_clients` (`j/clients`) |
-| `desktop.rs` | `run_desktop_model` (spawned by the `shellbridge` command beside the listener) and `Desktop`: the desktop model, rebuilt from five requests once each burst of events ends and on each 5 s tick, and written to `$STRILLIX_ROOT/stage/desktop.json` when it changes |
+| `client.rs` | the request socket: `exchange`, one request and its whole reply; `request`, one JSON request; and `hyprctl_clients` (`j/clients`) |
+| `desktop.rs` | `run_desktop_model` (spawned by the `shellbridge` command beside the listener) and `Desktop`: the desktop model, rebuilt from five requests once each burst of events ends and on each 5 s tick, and written to `$STRILLIX_ROOT/stage/desktop.json` when it changes; `refresh_desktop`, the bridge's `desktoprefresh`, rebuilds it at once |
 | `door.rs` | `call`: one core verb execed through the core door (`aoide` on `AOIDE_CORE_BIN`, else on PATH) once aoided's socket answers a probe; its `Reply`, and `Latch`, which logs each problem once and holds the facts core refused |
-| `focus.rs` | `focus_window`, `focus_session`, `focus_workspace`, `focused_workspace`, `NO_COMPOSITOR` |
+| `focus.rs` | `focus_window`, `focus_session`, `focus_workspace`, `focus_monitor`, `toggle_special`, `focused_workspace`, `NO_COMPOSITOR`: a window jump and the focused-workspace read run `hyprctl`, and every other jump is one Lua dispatch on the request socket |
 | `listener.rs` | the event socket (`socket2`), `run_hypr_window_listener` (spawned by the `shellbridge` command), and `Owed`: the calls the desktop still owes core |
 | `sweep.rs` | `resolve_windows`: turns the clients into `TermWindow`s and asks core's `window_bindings` which pending session runs in which window and which bound session moved workspace; each answer is `aoide session window attach` |
 | `terminals.rs` | a terminal-class client as a `TermWindow` (cwd from `/proc`), and `TerminalList`: every shown terminal window, written to `$STRILLIX_ROOT/stage/terminals.json` when the list changes |
 | `watch.rs` | `follow_window_events`, `WatchEvent`, `WatchEnd`: the event socket followed for `window watch`; each connect is `aoide_protocol::local_socket::connect_bounded`, `Lost` is emitted once per ended connection, and the backoff waits only before the next connect |
 
 ```
-request socket ──► client.rs ─┬─► focus.rs                      hl.dsp.focus: window, workspace
+request socket ──► client.rs ─┬─► focus.rs                      hl.dsp dispatch: workspace, monitor, special
                               ├─► commands/window.rs            window list: one read, audited
                               ├─► sweep.rs and terminals.rs read the same snapshot
                               └─► desktop.rs                    all clients, workspaces, monitors, active window, devices
@@ -618,8 +634,8 @@ core for a binding that changed and that core has not refused. The terminal list
 written on a reconnect and whenever it changes, and core is never told. The desktop
 model keeps its own connection and is written the same way: it is rebuilt once a burst
 of events has been quiet for 10 ms, 50 ms after the burst's first event at the latest,
-and on each 5 s tick, and a failed connect to the event socket leaves the empty desktop
-in the file. A yes from core
+and on each 5 s tick, and at once on the bridge's `desktoprefresh`. A failed connect to
+the event socket leaves the empty desktop in the file. A yes from core
 is final, and so is a no given while aoided listens: that call is not sent again for
 the same fact. A no given while aoided's socket does not answer leaves the call owed,
 since the verb may already have reached aoided. A call that did not run stays owed and

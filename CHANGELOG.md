@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Widgets move the desktop through the bridge
+
+- The desktop bridge (`strillix shellbridge --run`) serves four more fire-and-forget verbs, so a widget moves the desktop with no compositor connection of its own: `focusworkspace` switches to a workspace by its `stage/desktop.json` key, and a `special:` key opens that special workspace; `focusmonitor` moves focus to a monitor by name; `togglespecial` shows a special workspace on the focused monitor, or hides it when it shows there; and `desktoprefresh` rebuilds `stage/desktop.json` at once. ShellBridge.qml routes each and has a helper for each (`focusWorkspace`, `focusMonitor`, `toggleSpecial`, `refreshDesktop`). The jumps are audited in `$STRILLIX_ROOT/log` as the window and session jumps are.
+- Each of the three new jumps is one Lua dispatch on Hyprland's request socket, with no `hyprctl` process, and so is the workspace a session jump falls back to while the session's window is not known. That fallback now takes only a numbered workspace.
+
 ### Strillix publishes the desktop
 
 - `strillix shellbridge --run` keeps `$STRILLIX_ROOT/stage/desktop.json` (CONTRACTS.md §4): the monitors, workspaces and windows the compositor shows, which of them has focus, which workspaces hold an urgent window, and the keyboard layout. A thread of its own follows the compositor's event socket and rebuilds the file from five requests once a burst of events has been quiet for 10 ms, 50 ms after its first event at the latest, and every 5 s; the file is written when it changed and on each reconnect, and a failed connect leaves the empty desktop in it. An urgent mark lasts as long as Hyprland's own hint: through an unmap, until the window takes focus or is gone. A widget can read the desktop there with no compositor connection of its own; no rice reads it yet.

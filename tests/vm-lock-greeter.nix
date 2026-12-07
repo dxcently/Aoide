@@ -399,6 +399,48 @@ pkgs.testers.runNixOSTest {
             print(f"desktop.json showed workspace {n} focused {ms} ms after the dispatch")
             assert ms < 500, f"desktop.json took {ms} ms to show workspace {n} focused"
 
+    with subtest("face: the bridge's desktop jumps land where desktop.json shows them"):
+        # Each line goes to the desktop socket as ShellBridge.qml sends it. desktop.json
+        # shows where each jump landed, and the bridge's audit trail that Hyprland took it.
+        sock = f"/run/user/{uid(face)}/strillix/bridge.sock"
+        model = "/home/khoa/.strillix/stage/desktop.json"
+
+        def jump(line, shows):
+            as_khoa(face, f"echo {shlex.quote(json.dumps(line))} | socat - UNIX-CONNECT:{sock}")
+            if shows:
+                face.wait_until_succeeds(f"jq -e {shlex.quote(shows)} {model}", timeout=10)
+
+        def focused(key):
+            return f'.workspaces[] | select(.key == "{key}") | .focused'
+
+        def special(key):
+            return f'.monitors[] | select(.focused) | .specialWorkspace == "{key}"'
+
+        monitor = face.succeed(f"jq -r '.monitors[0].name' {model}").strip()
+        jump({"cmd": "focusworkspace", "workspace": "4"}, focused("4"))
+        jump({"cmd": "focusworkspace", "workspace": "chat"}, focused("chat"))
+        jump({"cmd": "focusworkspace", "workspace": "special:scratch"}, special("special:scratch"))
+        jump({"cmd": "togglespecial", "workspace": "special:scratch"}, special(""))
+        jump({"cmd": "togglespecial", "workspace": "special:scratch"}, special("special:scratch"))
+        jump({"cmd": "togglespecial", "workspace": "special:scratch"}, special(""))
+        jump({"cmd": "focusmonitor", "monitor": monitor}, None)
+        jump({"cmd": "focusworkspace", "workspace": "1"}, focused("1"))
+        trail = face.succeed(
+            "jq -c 'select((.status // \"\") | test(\"^(focus|togglespecial)\")) | [.status, .message]' "
+            "/home/khoa/.strillix/log"
+        )
+        jumps = [json.loads(row) for row in trail.splitlines()]
+        assert jumps == [
+            ["focus", "focused workspace 4"],
+            ["focus", "focused workspace chat"],
+            ["focus", "focused workspace special:scratch"],
+            ["togglespecial", "toggled special:scratch"],
+            ["togglespecial", "toggled special:scratch"],
+            ["togglespecial", "toggled special:scratch"],
+            ["focus", f"focused monitor {monitor}"],
+            ["focus", "focused workspace 1"],
+        ], f"the bridge audited {jumps}"
+
     with subtest("face: a conversation that hangs after an answer starts again, then unlocks"):
         hang_pam(face)
         timeouts = pam_timeouts(face)

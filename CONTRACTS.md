@@ -5458,8 +5458,9 @@ after the burst's first event at the latest, the model asks the request socket
 for `ja/clients` (every window, mapped or not), `j/workspaces`, `j/monitors`,
 `j/activewindow` and `j/devices`, and writes the whole file
 (write-temp-then-rename) when it differs from the one last written. It
-rebuilds the same way every 5 s with no event, and writes the file on each
-reconnect even when nothing changed. A rebuild that cannot read all five
+rebuilds the same way every 5 s with no event, and at once on the bridge's
+`desktoprefresh`, and writes the file on each reconnect even when nothing
+changed. A rebuild that cannot read all five
 answers writes nothing, and the file keeps what it last held. The writer
 connects again 2 s after a dropped socket or a failed connect, and a failed
 connect leaves the empty desktop (no monitors, workspaces or windows) in the
@@ -5472,14 +5473,16 @@ the empty desktop once and stops.
   `null` when no window has it.
 - `keyboardLayout` is the active keymap of the seat's main keyboard, the one
   `j/devices` marks `main`; `""` when there is none.
-- `monitors` are in the compositor's order, each with its `name`, `focused`
-  (true for the monitor with focus) and `specialWorkspace` (the `key` of the
-  special workspace it shows, `""` when it shows none).
+- `monitors` are in the compositor's order, each with its `name` (what the
+  bridge's `focusmonitor` takes), `focused` (true for the monitor with focus)
+  and `specialWorkspace` (the `key` of the special workspace it shows, `""`
+  when it shows none).
 - `workspaces` are the numbered ones by `id`, then the named ones by `key`,
   then the special ones by `key`. `key` is the compositor's address for the
-  workspace, and what a window's `workspace` holds: the number of a numbered
-  workspace (`"4"`), the bare name of a named one (`"chat"`), `special:<name>`
-  for a special one. `id` is the number, `null` for a named or special
+  workspace, what a window's `workspace` holds, and what the bridge's
+  `focusworkspace` takes: the number of a numbered workspace (`"4"`), the bare
+  name of a named one (`"chat"`), `special:<name>` for a special one, the only
+  kind `togglespecial` takes. `id` is the number, `null` for a named or special
   workspace, and `special` is true for a special one. `name` is the name the
   compositor shows, and `monitor` the name of the workspace's monitor, `""`
   when it has none. `active` is true for a workspace a monitor shows, as its

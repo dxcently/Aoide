@@ -89,7 +89,8 @@ ShellBridge.qml  (one table: cmd -> socket)
   |                   notificationsdismiss
   |
   +-- desktop cmds -> $XDG_RUNTIME_DIR/strillix/bridge.sock     served by strillix shellbridge --run
-                      focuswindow, focussession, power, component, ricemode,
+                      focuswindow, focussession, focusworkspace, focusmonitor,
+                      togglespecial, desktoprefresh, power, component, ricemode,
                       ricemenu, ricedraft, ricedeclare, workspaceaction
 ```
 

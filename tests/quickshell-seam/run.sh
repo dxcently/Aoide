@@ -216,7 +216,7 @@ else
 fi
 
 # ── the cmd routing table (ShellBridge.qml) ──────────────────────────────────
-# Static, no nix: the 17 wire cmds of the Bridge section each sit on exactly one
+# Static, no nix: the 21 wire cmds of the Bridge section each sit on exactly one
 # socket, the table's owner matches the parser that serves the cmd, and nothing
 # is unrouted. The QML `routes` table is the only place the QML knows the split.
 qml="$root/pkgs/strillix-shell/qml/ShellBridge.qml"
@@ -226,8 +226,8 @@ table=$(awk '/readonly property var routes/{on=1;next} on&&/^ *\}\)/{exit} on' "
   | sed -nE 's/^ *([a-z]+): *"(core|desktop)",?$/\1 \2/p')
 owners() { printf '%s\n' "$table" | awk -v o="$1" '$2==o{print $1}' | LC_ALL=C sort | tr '\n' ' '; }
 want_core="notificationsdismiss notificationspush notificationsverdict projectaction rechecksessions refreshusage sessionaction sessiontrace "
-want_desk="component focussession focuswindow power ricedeclare ricedraft ricemenu ricemode workspaceaction "
-check "routes: 17 cmds, one entry each"      "17" "$(printf '%s\n' "$table" | grep -c .)"
+want_desk="component desktoprefresh focusmonitor focussession focuswindow focusworkspace power ricedeclare ricedraft ricemenu ricemode togglespecial workspaceaction "
+check "routes: 21 cmds, one entry each"      "21" "$(printf '%s\n' "$table" | grep -c .)"
 check "routes: no cmd on two sockets"        "0"  "$(printf '%s\n' "$table" | awk '{print $1}' | sort | uniq -d | grep -c .)"
 check "routes: core cmds are the core set"   "$want_core" "$(owners core)"
 check "routes: desktop cmds are the desktop set" "$want_desk" "$(owners desktop)"

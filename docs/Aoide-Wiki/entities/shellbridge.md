@@ -53,8 +53,12 @@ subcommand; `graph focus` is deleted, and this socket verb is the only
 shell-reachable path to a session jump left. This is the command the
 [[Gadget-Dock]]'s terminal-manager
 gadget and the [[Terminal-Commander]] roster call on a row click — QML
-issues the socket command, never shells out. The command set is narrow (jump
-only; prune remains an open thread, see below).
+issues the socket command, never shells out. A `{cmd:"focusworkspace",
+workspace}`, `{cmd:"focusmonitor", monitor}` or `{cmd:"togglespecial",
+workspace}` line moves to a workspace or a monitor, or shows or hides a special
+workspace, by the key or name `stage/desktop.json` gives it, and
+`{cmd:"desktoprefresh"}` rebuilds that file at once. For a session the command
+set stays narrow (jump only; prune remains an open thread, see below).
 
 **The read-only trace query** (`{cmd:"sessiontrace", sessionId, lines, clip,
 turn, subagent}`) is one of the socket's two READs (the RICE menu's `ricemenu`, below, is
@@ -170,20 +174,29 @@ alert to speak, and `hostConfig`, the file the declare rewrites (resolved as
 `STRILLIX_HOST_CONFIG` when it is absolute, else `<checkout>/hosts/<host>/default.nix`; null when
 neither resolves), for a late balloon to name.
 
-**`hyprctl` must be on the service PATH, or every click fails silently.**
-The socket handler's `focus_window` shells out to `hyprctl`; the
-window→session event listener reads Hyprland's request socket and needs no
+**`hyprctl` must be on the service PATH, or the verbs that shell out to it fail.**
+The socket handler shells out to `hyprctl` for `focus_window` (`focuswindow`,
+and `focussession` once the session's window is known), for the
+focused-workspace read of a `workspaceaction` with no `workspace`, for
+`component`, and for `power`'s `lock` and `logout`. The `strillix` a rice verb
+runs inherits the same PATH: what it changes on the compositor live it changes
+through `hyprctl`, best-effort, so without it the rest of the change still
+lands. The workspace, monitor and special-workspace jumps and the
+window→session event listener talk to Hyprland's request socket and need no
 PATH. A systemd user unit's default PATH is
 minimal (coreutils/findutils/grep/sed/systemd) and excludes the compositor,
 so a unit-level `path = [ pkgs.hyprland ]` on the `shellbridge` service
 (`modules/dendrites/strillix/shellbridge.nix`) puts `hyprctl` on PATH explicitly. It is a *unit* option, a sibling of
 `serviceConfig`, not a `serviceConfig` key — nesting it there emits an inert
-raw `path=` line and PATH stays broken. Without it, every widget click
-fails with `hyprctl unavailable: No such file or directory` (audited as
+raw `path=` line and PATH stays broken. Without it, every window jump that
+reaches `focus_window` fails with
+`hyprctl unavailable: No such file or directory` (audited as
 `focus-failed`, not logged to the journal): `focus_session`/`focus_window`
 called from `aoide conductor`, run by hand in an interactive terminal,
 inherit that shell's richer PATH and keep working while the systemd unit's
-minimal PATH breaks silently.
+minimal PATH breaks silently. Without it, `component` fails as
+`component-failed`, `power`'s `lock` and `logout` as `power-failed`, and a
+`workspaceaction` with no `workspace` answers `no-compositor`.
 
 Reads and jumps go through the socket; the write door for session state
 remains the CLI. The `aoide session` command family upserts those same
