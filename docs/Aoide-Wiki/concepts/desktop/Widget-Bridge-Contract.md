@@ -35,7 +35,11 @@ IPC. This page is the contract both sides are built to.
 
 ## What the bridge publishes — `sessions.json` is the widget contract
 
-`state/stage/sessions.json` is the ONE file the roster widgets watch. Each record:
+`state/stage/sessions.json` is the ONE file the roster widgets watch for
+sessions. The terminals widget also reads two of Strillix's files: its
+terminal list (`/stage/terminals.json`), for a terminal window no session runs
+in, and its desktop model (`/stage/desktop.json`), for the workspace a window
+sits on. Each `sessions.json` record:
 
 | field | meaning |
 |---|---|
@@ -275,8 +279,9 @@ for Quickshell: render surfaces only]]) applied to the roster widgets:
    never invent IPC.
 2. **Single source of truth.** If a widget needs a fact, the BRIDGE must publish
    it — extend the schema, not the widget.
-3. **One canonical file.** Watch `sessions.json`; treat `hooks.json`/`graph.json`
-   as audit/derived.
+3. **One canonical file per fact.** Watch `sessions.json` for sessions,
+   `terminals.json` for terminal windows and `desktop.json` for the desktop;
+   treat `hooks.json`/`graph.json` as audit/derived.
 4. **Outbound is a narrow socket.** `focussession`/`focuswindow` jumps, the
    desktop jumps (`focusworkspace`/`focusmonitor`/`togglespecial`, by the keys
    and names in `stage/desktop.json`), its `desktoprefresh` rebuild,

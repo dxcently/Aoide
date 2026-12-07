@@ -11,7 +11,6 @@
 //
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Io
 // Reaches the shell's shared components — MoodFaces (the kaomoji troupe)
 // and ScrollRail (the draggable scrollbar) — neither of which is
@@ -91,6 +90,9 @@ Item {
     // terminals.json is Strillix's terminal list (CONTRACTS.md §4): every
     // terminal window the compositor shows, under the rice runtime root.
     property string terminalsPath: (Quickshell.env("STRILLIX_ROOT") || (Quickshell.env("HOME") + "/.strillix")) + "/stage/terminals.json"
+    // desktop.json is Strillix's desktop model (CONTRACTS.md §4): read here only
+    // for the workspace each window sits on.
+    property string desktopPath: (Quickshell.env("STRILLIX_ROOT") || (Quickshell.env("HOME") + "/.strillix")) + "/stage/desktop.json"
 
     Loader {
         id: sessionMenu
@@ -188,12 +190,13 @@ Item {
 
     // live state ────────────────────────────────────────────────────────────────
     // This roster is the tty roster: EVERY terminal window the compositor shows,
-    // whether or not a session runs in it. It is a PURE VIEW of two stage files:
-    // the bridge's `sessions.json` (Widget–Bridge Contract) and Strillix's
-    // terminal list `terminals.json`. The windowed records are de-duped by window
-    // address → one row per window; a listed terminal whose window no record
-    // holds is a bare row with no session (no id, petname or project). The widget
-    // never enumerates Hyprland itself.
+    // whether or not a session runs in it. It is a PURE VIEW of three stage
+    // files: the bridge's `sessions.json` (Widget–Bridge Contract), Strillix's
+    // terminal list `terminals.json`, and Strillix's desktop model
+    // `desktop.json`, read for the workspace each window sits on. The windowed
+    // records are de-duped by window address → one row per window; a listed
+    // terminal whose window no record holds is a bare row with no session (no
+    // id, petname or project). The widget never enumerates Hyprland itself.
     property var sessions: []              // the stage roster (sessions.json)
     property var terminals: []             // the terminal list (terminals.json)
     property var rows: []                   // the windowed roster actually drawn
@@ -213,18 +216,15 @@ Item {
     }
 
     // ── Special-workspace resolution ─────────────────────────────────────────
-    // Hyprland names special workspaces ("magic", "scratch") and gives them
-    // NEGATIVE ids — the stage only carries the numeric id, so a magic
-    // terminal would read as a bare negative number (or no tag at all).
-    // Resolve the name from the live workspace list; "" for regular ids and
-    // for specials the list hasn't surfaced yet (tag then stays hidden, the
-    // same graceful silence as a not-yet-tracked workspace).
-    function workspaceName(id) {
-        if (id === undefined || id === null) return ""
-        var vs = (Hyprland.workspaces && Hyprland.workspaces.values) ? Hyprland.workspaces.values : []
-        for (var i = 0; i < vs.length; i++)
-            if (vs[i] && vs[i].id === id) return ("" + (vs[i].name || "")).toLowerCase()
-        return ""
+    // A special workspace ("special:magic", "special:scratch") has no number,
+    // so neither sessions.json nor terminals.json can say a window sits on
+    // one. The desktop model can: the key of the workspace each window sits
+    // on, by the window's address as normAddr compares it. "" for a window the
+    // model doesn't show yet (tag then stays hidden, the same graceful silence
+    // as a not-yet-tracked workspace).
+    property var windowWorkspace: ({})     // normAddr(address) → its workspace's key
+    function workspaceKey(address) {
+        return ("" + (windowWorkspace[normAddr(address)] || "")).toLowerCase()
     }
 
     // ── CANONICAL STATE (from the rewritten daemon) ─────────────────────────────
@@ -493,10 +493,22 @@ Item {
         rebuild();
     }
 
-    // the two stage files — the only sources; each hot-reloads on change ─────────
+    // the desktop model: an absent file is no desktop; garbage keeps the last
+    // good one (hazards.md, Files)
+    function parseDesktop() {
+        try {
+            var wins = JSON.parse(desktopModel.text()).windows || [];
+            var byAddr = ({});
+            for (var i = 0; i < wins.length; i++) byAddr[normAddr(wins[i].address)] = wins[i].workspace;
+            windowWorkspace = byAddr;
+        } catch (e) {}
+    }
+
+    // the three stage files — the only sources; each hot-reloads on change ───────
     // `sessions.json` holds the sessions and the windows they run in;
-    // `terminals.json` holds every terminal window the compositor shows. No
-    // `hyprctl` enumeration, per the Widget–Bridge Contract.
+    // `terminals.json` holds every terminal window the compositor shows;
+    // `desktop.json` holds the workspace each window sits on. No `hyprctl`
+    // enumeration, per the Widget–Bridge Contract.
     FileView {
         id: stage
         path: gadget.stagePath
@@ -514,6 +526,16 @@ Item {
         printErrors: false
         onLoaded: gadget.parseTerminals()
         onLoadFailed: { gadget.terminals = []; gadget.rebuild(); }
+        onFileChanged: reload()
+    }
+    FileView {
+        id: desktopModel
+        path: gadget.desktopPath
+        watchChanges: true
+        blockLoading: false
+        printErrors: false
+        onLoaded: gadget.parseDesktop()
+        onLoadFailed: gadget.windowWorkspace = ({})
         onFileChanged: reload()
     }
 
@@ -976,18 +998,18 @@ Item {
                         // budget is spent on wrapped prose, not blank runs.
                         // Plain ttys stay silent (the daemon never says for them).
                         readonly property string sayFlat: ("" + (modelData.say || "")).replace(/\s+/g, " ")
-                        // the live Hyprland workspace this row sits on — a plain
-                        // arabic number tag (NOT a note-glyph); -1 = none yet.
-                        // Specials carry NEGATIVE ids; the name is resolved from
-                        // the live workspace list so magic/scratch rows wear the
-                        // bar's ledger marks (magic → 𝅘𝅥𝅱, scratch → 𝄋) instead
-                        // of a bare negative number.
+                        // the workspace this row sits on — a plain arabic number
+                        // tag (NOT a note-glyph); -1 = none yet, or a workspace
+                        // with no number. A special one has none: its key comes
+                        // from the desktop model by the row's window, so
+                        // magic/scratch rows wear the bar's ledger marks
+                        // (magic → 𝅘𝅥𝅱, scratch → 𝄋) instead of no tag at all.
                         readonly property int wsId: (modelData.workspace !== undefined
                                                      && modelData.workspace !== null)
                                                         ? modelData.workspace : -1
-                        readonly property string wsName: gadget.workspaceName(row.wsId)
-                        readonly property bool isMagic:   row.wsName.indexOf("magic") !== -1
-                        readonly property bool isScratch: row.wsName.indexOf("scratch") !== -1
+                        readonly property string wsKey: gadget.workspaceKey(modelData.windowAddress)
+                        readonly property bool isMagic:   row.wsKey.indexOf("magic") !== -1
+                        readonly property bool isScratch: row.wsKey.indexOf("scratch") !== -1
                         readonly property bool wsSpecial: row.isMagic || row.isScratch
                         // the same hue the bar's ledger note wears for this
                         // workspace (noteColor is safe for id <= 0) — the tag

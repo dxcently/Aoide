@@ -131,6 +131,8 @@ pkgs.testers.runNixOSTest {
 
   nodes.face = {
     imports = [ (machine face) ];
+    # A Wayland client: the switcher subtest opens two of its windows.
+    environment.systemPackages = [ pkgs.foot ];
     users.users.bram = {
       isNormalUser = true;
       initialPassword = "bram-pw";
@@ -440,6 +442,39 @@ pkgs.testers.runNixOSTest {
             ["focus", f"focused monitor {monitor}"],
             ["focus", "focused workspace 1"],
         ], f"the bridge audited {jumps}"
+
+    with subtest("face: the plain switcher focuses the window focused before"):
+        # Two windows on workspace 1, the second opened last and so focused. The switcher
+        # lists them from desktop.json in focus order and opens on its second row, the
+        # window focused before; Enter focuses that one through the bridge's focuswindow.
+        model = "/home/khoa/.strillix/stage/desktop.json"
+
+        def last_focused(app):
+            return f'.windows[] | select(.class == "{app}") | .focusHistoryID == 0'
+
+        for app in ("one", "two"):
+            as_khoa(face, f"hyprctl dispatch 'hl.dsp.exec_cmd(\"foot --app-id {app} sleep infinity\")' | grep -qx ok")
+            face.wait_until_succeeds(f"jq -e {shlex.quote(last_focused(app))} {model}", timeout=30)
+        one = face.succeed(f"jq -r '.windows[] | select(.class == \"one\") | .address' {model}").strip()
+        as_khoa(face, "hyprctl dispatch 'hl.dsp.global(\"strillix:switcher\")' | grep -qx ok")
+        face.wait_until_succeeds(
+            khoa_cmd(face, "hyprctl -j layers") + " | jq -e 'any(.. | .namespace?; . == \"strillix-switcher\")'",
+            timeout=10,
+        )
+        face.sleep(1)
+        face.send_key("ret")
+        face.wait_until_succeeds(f"jq -e {shlex.quote(last_focused('one'))} {model}", timeout=10)
+        # The bridge audits the jump once its hyprctl returns, which nothing orders
+        # against the model's write: wait for the row, then check it is the last jump.
+        audited = f"focused window {one}"
+        face.wait_until_succeeds(
+            f"jq -e --arg m {shlex.quote(audited)} 'select(.status == \"focus\" and .message == $m)' /home/khoa/.strillix/log",
+            timeout=10,
+        )
+        trail = face.succeed("jq -r 'select(.status == \"focus\") | .message' /home/khoa/.strillix/log")
+        assert trail.splitlines()[-1] == audited, f"the bridge audited {trail}"
+        face.fail("journalctl -b --no-pager | grep -q 'StrillixSwitcher.qml'")
+        face.succeed("pkill -x foot")
 
     with subtest("face: a conversation that hangs after an answer starts again, then unlocks"):
         hang_pam(face)

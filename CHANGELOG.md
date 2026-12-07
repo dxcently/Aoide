@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The window switcher and sonata's terminals read the desktop model
+
+- The plain window switcher (`StrillixSwitcher.qml`, the `switcher` slot's body in every rice that ships none of its own) lists the windows of `$STRILLIX_ROOT/stage/desktop.json` instead of reading Hyprland through Quickshell: every window except those on a special workspace, the focused workspace's first, each group in focus order. Opening it asks the bridge to rebuild the desktop model (`desktoprefresh`). A window on a named workspace is now listed too: the switcher left out every window whose workspace id was negative, as a named workspace's is.
+- Sonata's terminals widget takes a terminal's special-workspace mark from the desktop model: the key of the workspace the row's window sits on, found by the window's address. Under Hyprland 0.57 neither the session roster nor Strillix's terminal list has a number for a window on a special workspace, and the widget's lookup by number met the id -1 that Quickshell gives every workspace that is not numbered, so a row could show another workspace's mark.
+
 ### Widgets move the desktop through the bridge
 
 - The desktop bridge (`strillix shellbridge --run`) serves four more fire-and-forget verbs, so a widget moves the desktop with no compositor connection of its own: `focusworkspace` switches to a workspace by its `stage/desktop.json` key, and a `special:` key opens that special workspace; `focusmonitor` moves focus to a monitor by name; `togglespecial` shows a special workspace on the focused monitor, or hides it when it shows there; and `desktoprefresh` rebuilds `stage/desktop.json` at once. ShellBridge.qml routes each and has a helper for each (`focusWorkspace`, `focusMonitor`, `toggleSpecial`, `refreshDesktop`). The jumps are audited in `$STRILLIX_ROOT/log` as the window and session jumps are.

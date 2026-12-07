@@ -445,3 +445,13 @@ not yet ended) names that terminal, "Kill terminal <name>"; anything else reads
   petname, ID, chips or sheet, and a click or Return that focuses the
   window by address. The petname and workspace project core gave such a
   window went with its record; the widget mints neither.
+
+- 2026-12-07: **Terminals marks a special workspace from Strillix's desktop
+  model.** Under Hyprland 0.57 neither `sessions.json` nor `terminals.json`
+  has a number for a window on a special workspace, and Quickshell gives
+  every workspace without one the id -1, so the tag's lookup by number could
+  show another workspace's mark. The tag now takes the key of the workspace
+  the row's window sits on from `$STRILLIX_ROOT/stage/desktop.json`, by the
+  window's address, and a key naming `magic` or `scratch` wears that mark.
+  The number tag, its hue and the bar hover still come from the row's
+  number.

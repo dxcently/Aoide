@@ -6,20 +6,22 @@
 // one `strillix:switcher` GlobalShortcut (shell.qml) and calls `.toggle()` on
 // whichever body the slot holds, so this file registers no shortcut of its own.
 //
-// Rows are the Hyprland clients (Quickshell.Hyprland's toplevels, read only):
-// icon + title, the focused workspace's windows first, each group in focus
-// order. Focusing goes out through the bridge (`focuswindow`), never a hyprctl
-// dispatch from QML. Keys: ←/→ and Tab/Shift+Tab move (wrapping), Enter or the
-// release of the held modifier focuses, Esc cancels. A repeat of the shortcut
-// while shown steps to the next row: with the modifier still held, a second
-// Super+Tab is a step, as in any alt-tab.
+// Rows are the windows of the bridge's desktop model (stage/desktop.json,
+// CONTRACTS.md §4) except those on a special workspace: icon + title, the
+// focused workspace's windows first, each group in focus order. Opening asks
+// the bridge to rebuild the model now (`desktoprefresh`), and focusing goes out
+// through it too (`focuswindow`), never a compositor call from QML. Keys: ←/→
+// and Tab/Shift+Tab move (wrapping), Enter or the release of the held modifier
+// focuses, Esc cancels. A repeat of the shortcut while shown steps to the next
+// row: with the modifier still held, a second Super+Tab is a step, as in any
+// alt-tab.
 //
 // Colours only from theme roles; radius 0; deliberately plain.
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Hyprland
 
 PanelWindow {
     id: root
@@ -27,8 +29,23 @@ PanelWindow {
     required property var theme
     required property var bridge
 
-    property var toplevels: Hyprland.toplevels.values
-    property int currentWorkspace: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : -1
+    property var desktop: ({})
+    FileView {
+        path: (Quickshell.env("STRILLIX_ROOT") || (Quickshell.env("HOME") + "/.strillix")) + "/stage/desktop.json"
+        watchChanges: true
+        blockLoading: false
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            try { root.desktop = JSON.parse(text()) } catch (e) {}
+        }
+    }
+    readonly property string currentWorkspace: {
+        var spaces = root.desktop.workspaces || []
+        for (var i = 0; i < spaces.length; i++)
+            if (spaces[i].focused) return spaces[i].key
+        return ""
+    }
 
     property bool shown: false
     property int sel: 0
@@ -36,19 +53,16 @@ PanelWindow {
 
     readonly property var rows: {
         var out = []
-        var tl = root.toplevels || []
-        for (var i = 0; i < tl.length; i++) {
-            var t = tl[i]
-            if (!t || !t.address) continue
-            var ipc = t.lastIpcObject || {}
-            var ws = t.workspace ? t.workspace.id : (ipc.workspace ? ipc.workspace.id : -1)
-            if (ws < 0) continue
+        var wins = root.desktop.windows || []
+        for (var i = 0; i < wins.length; i++) {
+            var w = wins[i]
+            if (w.workspace.indexOf("special:") === 0) continue
             out.push({
-                "address": "0x" + ("" + t.address).replace(/^0x/i, ""),
-                "title": t.title || ipc.title || "",
-                "cls": ipc.class || "",
-                "ws": ws,
-                "focus": ipc.focusHistoryID === undefined ? 9999 : ipc.focusHistoryID
+                "address": w.address,
+                "title": w.title,
+                "cls": w.class,
+                "ws": w.workspace,
+                "focus": typeof w.focusHistoryID === "number" ? w.focusHistoryID : 9999
             })
         }
         var cur = root.currentWorkspace
@@ -62,7 +76,7 @@ PanelWindow {
     function initialSel() { return root.rows.length > 1 && root.rows[0].focus === 0 ? 1 : 0 }
 
     function show() {
-        Hyprland.refreshToplevels()
+        root.bridge.refreshDesktop()
         root.moved = false
         root.sel = root.initialSel()
         root.shown = true
