@@ -44,7 +44,7 @@ At rest nothing moves.
 | **tie** | a real edge between two workspaces, kind `project` or `spawned` | core's noun (`graph.json` `ties`); the paint draws it as a tie line |
 | **trunk** | the bar's bottom rule; every tie line drops from it | paint only |
 | **pad** | the outline a jack's number sits in; on the wallpaper, a copper ring | paint only |
-| **lamp** | the lit dash that runs a line when its activity advances | paint only; core publishes `activeAt` (until then, `hooks.json` `updatedAt`) |
+| **lamp** | the lit dash that runs a line when its activity advances | paint only; core publishes `activeAt` |
 | **track** | a copper line on the circuit-board wallpaper | paint only |
 | **board** | the dock: the per-project message board | core's noun (`aoide project board`) |
 | **pane** | one termui box | paint only |
@@ -171,7 +171,7 @@ a window border, not text, and stays darker.
   nothing running (§3.9 — a tube that reads dead is the one thing this key
   does not do).
 - **Lamp:** when a jack's or a tie's activity advances between two reads
-  (`activeAt`, or `hooks.json` `updatedAt` until core publishes it), a
+  (core's `activeAt`), a
   12px amber dash runs the tie line (or drops from the
   trunk into the jack) in 600ms linear, then the line goes dark. One
   `NumberAnimation` on one `Rectangle`; at most one lamp in flight per line,
@@ -290,10 +290,10 @@ One 28px line in the tmux/termui idiom, left to right:
   a red pad.
 - A bound jack carries its project after it, blue: `[2]aoide` (the core's
   `workspaces[].project`, the binding; an unbound jack carries none).
-- **Special workspaces draw no pad.** A negative workspace (`-98` scratch,
-  `-99`) is never a jack, whether the row comes from core's `workspaces` or
-  from the derivation, and a tie with a negative end is dropped from the
-  drawing. Their sessions still count in the agents and notification cells.
+- **Special and named workspaces draw no pad.** A workspace with no
+  positive number (Hyprland numbers neither) is never a jack, and a tie
+  with such an end is dropped from the drawing. Their sessions still count
+  in the agents and notification cells.
 - **Tie lines are a schematic**, drawn in the band between the jack row
   and the trunk (the bar's lower ~9px). Every line is 2px in phosphor fg
   (idle rule ink), never dim: a tie must read at 1:1.
@@ -364,22 +364,11 @@ One 28px line in the tmux/termui idiom, left to right:
   fire-and-forget (`bridge.sendCommand`); success still shows through
   `graph.json`, and a refusal says nothing: the amber mark just clears
   after 5s.
-- **Where ties come from.** When `graph.json` carries the core's
-  `workspaces`/`ties`/`activeAt`, the bar draws those. Until then it
-  derives real ties from what is published today, and nothing else:
-  - a session's jack: its `sessions.json` `windowAddress` matched to the
-    Hyprland toplevel's workspace (a session without a window has no jack);
-  - a `spawned` tie: a `graph.json` `spawned` edge whose two sessions sit
-    on different jacks;
-  - a `project` tie: sessions anchored to the same project (`anchors`
-    edges) on 2+ jacks — one bus per project;
-  - a project label: the project anchoring a jack's sessions (the most
-    sessions wins; ties show none);
-  - activity: a session's `hooks.json` `updatedAt` advancing lights its
-    jack, and the spawned tie to its parent.
-  The derivation lives in the bar until core publishes ties; it is paint
-  over published facts, never a new fact (coverage.md records the bend).
-  No edge is ever invented: no window, no jack; no edge, no tie.
+- **Where ties come from.** The bar draws the core's `graph.json`
+  `workspaces`/`ties`/`activeAt` and nothing else. Core writes that block
+  once a session sits on a workspace (Strillix's window sweep tells core
+  which) or a project has a binding; a `graph.json` without it draws no
+  ties, labels or lamps. No edge is ever invented: no tie, no wire.
 
 ### 3.3 Dock → the board (`dock`, `strillix-dock`)
 A right-edge pane, full height under the bar, tabbed. The dock is cadenza's
@@ -516,7 +505,7 @@ sessions on that workspace (sparkline + total, `costPartial` in orange),
 CPU and memory (gauges from `now.cpuPct` / `now.rssBytes`), and the session
 list. Reads only `now.json`'s `by: "workspace"` row. Not a process viewer:
 a `btop` row at the bottom launches the real one. Until S5/S6: the session
-list is real (Hyprland + `sessions.json`), the numbers read `no usage data
+list is real (`sessions.json`), the numbers read `no usage data
 — bridge not wired`.
 
 ### 3.5 Launcher (`launcher`, `strillix-launcher`)
@@ -716,3 +705,13 @@ reads a fixture path.
   window. The board's handler was `focus(row)`, and `focus` is Item's final
   property, so Qt 6.11 dropped the function and every rail click threw. It
   is `focusRow(row)` now.
+- 2026-12-08 — the bar's jacks and window title and the dock's monitor
+  come from Strillix's `$STRILLIX_ROOT/stage/desktop.json` in place of
+  Quickshell's Hyprland module, and a jack's click focuses its workspace
+  through `bridge.focusWorkspace`. The derivation bend is gone (§3.2):
+  core publishes the `workspaces`/`ties` block, `activeAt` included, once
+  a session sits on a workspace or a project has a binding, and
+  Strillix's own window sweep tells core the workspace of each session
+  that has a window, so the bar's join through windows only repeated
+  core. Lamps read core's `activeAt` alone, with no `hooks.json`
+  fallback. A session core has not placed on a workspace lights no jack.

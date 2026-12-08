@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Cadenza's bar and dock read the desktop model
+
+- Cadenza's bar takes its jacks' live workspaces and its window title from `$STRILLIX_ROOT/stage/desktop.json` instead of Quickshell's Hyprland module, and its dock follows the monitor that file names as focused; a jack's click focuses its workspace through the desktop bridge's `focusworkspace`.
+- The bar draws ties, project labels, lamps and the working pulse's session-to-jack join from core's `graph.json` `workspaces`/`ties`/`activeAt` only. It no longer derives them from windows and `hooks.json`: Strillix's window sweep already tells core the workspace of each session that has a window, and core's `activeAt` is already the latest hook stamp, so the derivation repeated core. A session core has not placed on a workspace lights no jack.
+
 ### Sonata's bar and dock read the desktop model
 
 - Sonata's bar takes its workspace notes and window title from `$STRILLIX_ROOT/stage/desktop.json` instead of Quickshell's Hyprland module, and its dock follows the monitor that file names as focused; a note's click focuses its workspace through the desktop bridge's `focusworkspace`. Quickshell gave a special or named workspace the id -1, the bar's own "nothing hovered" value, so the first such note wore the hover ring at rest. The desktop model gives it no id, so it rests in workspace 1's hue, and a named one, or a special one other than magic and scratch, shows `♩` where it showed nothing.

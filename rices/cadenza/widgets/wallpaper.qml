@@ -21,7 +21,7 @@
 // ── The machine drives the light (intent §3.9) ──────────────────────────────
 // `state/stage/sessions.json` says who is alive and what they are doing;
 // `state/stage/hooks.json` says who just DID something (its `updatedAt`
-// advancing between two reads — the bar's own activity rule, `Trace.advanced`).
+// advancing between two reads, `Trace.advanced`).
 // The budget follows both (Trace.want): a floor of light with nothing running
 // — a tube never goes fully dark — then two pulses per working agent and one
 // per awaiting, capped. A firing agent earns a burst on its own node.

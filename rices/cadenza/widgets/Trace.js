@@ -158,8 +158,8 @@ function live(rows) {
 }
 
 // `{ sessionId: updatedAt }` from hooks.json — the freshness stamp a firing
-// agent advances (the bar's `detectActivity`: activity is a stamp ADVANCING
-// between two reads, never a level).
+// agent advances (activity is a stamp ADVANCING between two reads, never a
+// level).
 function stamps(text) {
     var out = {}
     try {

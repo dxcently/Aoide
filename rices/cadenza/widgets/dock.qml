@@ -29,12 +29,12 @@
 // to nothing (clicks fall through to the windows under it) and the keyboard
 // is released. Right edge, top-to-bottom; `exclusiveZone: 0` keeps it inside
 // the bar's reserved zone, so it hangs full height UNDER the bar. The screen
-// follows the focused monitor exactly as sonata's dock does (null → the
-// compositor places it).
+// follows the focused monitor Strillix's desktop.json names, as sonata's dock
+// does (none → the compositor places it).
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
+import Quickshell.Io
 import "Kit.js" as Kit
 
 PanelWindow {
@@ -61,13 +61,29 @@ PanelWindow {
         root.shown = true
     }
 
+    // desktop.json: Strillix's desktop model names the focused monitor for
+    // `screen` below. An absent file is no monitor; garbage keeps the last
+    // good one.
+    property string focusedMonitor: ""
+    FileView {
+        id: desktopFile
+        path: (Quickshell.env("STRILLIX_ROOT") || (Quickshell.env("HOME") + "/.strillix")) + "/stage/desktop.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onTextChanged: {
+            try { root.focusedMonitor = JSON.parse(desktopFile.text()).focusedMonitor || "" } catch (e) {}
+        }
+        onLoadFailed: root.focusedMonitor = ""
+    }
+
     anchors { top: true; right: true; bottom: true }
     screen: {
-        var mon = Hyprland.focusedMonitor
-        if (!mon) return null
+        var name = root.focusedMonitor
+        if (!name) return null
         var screens = Quickshell.screens
         for (var i = 0; i < screens.length; i++)
-            if (screens[i].name === mon.name) return screens[i]
+            if (screens[i].name === name) return screens[i]
         return null
     }
     exclusiveZone: 0

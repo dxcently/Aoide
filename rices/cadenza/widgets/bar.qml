@@ -14,16 +14,13 @@
 // bridge for each (`bridge.component(...)`).
 //
 // ── What it reads (rule 7: it paints, it holds no fact of its own) ─────────
-//   Hyprland          workspaces (jack number, occupied, focused, urgent), active title
+//   stage/desktop.json      Strillix's ($STRILLIX_ROOT): workspaces (jack number,
+//                           occupied, focused, urgent), the active window
 //   state/stage/sessions.json + hooks.json   per-jack sessions, AGT, urgent jacks
 //   state/stage/graph.json  `workspaces[].project` (jack labels), `ties` (tie
 //                           lines), `activeAt` (lamps) — core-seams §E, built
-//                           in core; on a graph.json WITHOUT the block (no
-//                           compositor in play, an older core) the bar
-//                           DERIVES them (the "DERIVED TIES"
-//                           block, coverage.md's bend) from graph.json
-//                           `edges` + sessions.json `windowAddress` + Hyprland
-//                           toplevels, lamps from hooks.json `updatedAt`
+//                           in core; a graph.json without the block (no
+//                           session on a workspace, no binding) draws none
 //   state/usage/now.json    `by:"workspace"` rows → the jack insight pane —
 //                           core-seams §C; absent today → "no usage data"
 //   state/stage/notifications.json the NOTIF cell count
@@ -35,7 +32,7 @@
 //
 // ── What it does ───────────────────────────────────────────────────────────
 //   [⏻] → bridge.component("powermenu", "toggle")
-//   jack click → workspace.activate()
+//   jack click → bridge.focusWorkspace(key), a jack whose workspace is live
 //   AGT / NOTIF → bridge.component("dock", "openTab", "overview"|"notif")
 //   the clock → the calendar surface, toggled through the bridge
 //   RICE → the `ricemode` slot (ricemode.qml, cadenza's own body): a click
@@ -54,9 +51,9 @@
 //        forget `bridge.sendCommand` (no reply to show). Either way a pending
 //        mark rides the chip until graph.json shows the binding, or 5s pass.
 //        The lit chip is always graph.json's `workspaces[].project`.
-//   Special workspaces (negative ids: -98 scratch, -99) draw no pad, from
-//   either arm, and a tie with a negative end is dropped; their sessions
-//   still count in the agents/notif cells.
+//   Special and named workspaces (no number) draw no pad, and a tie with an
+//   end that is no positive number is dropped; their sessions still count in
+//   the agents/notif cells.
 //   Service writes are sonata's: sink/source volume + mute + default,
 //   adapter power (`enabled`) + device connect()/disconnect(), wifi on/off +
 //   connect/disconnect/forget, tray activate/menu, `pavucontrol`, and
@@ -102,9 +99,8 @@
 // shared 2s breath drives every working pad, so a roster write that rebuilds
 // the jack delegates never restarts it, and nothing runs when no pad works.
 // An urgent pad keeps its red ring; amber stays the lamp's.
-// Session → jack is `sessionJack`: core's `workspaces[].sessions` when
-// graph.json carries them, the derivation (window → toplevel) until then;
-// a session with no window lights nothing.
+// Session → jack is `sessionJack`: core's `workspaces[].sessions`; a
+// session core has placed on no workspace lights nothing.
 // Sends: graph.json `sends: [{from, to, at}]` (core's conductor ring, newest
 // last; unbuilt today → nothing). An entry NEW between two reads (never on
 // the first read that carries a ring) runs a lamp from the sender's jack
@@ -201,6 +197,22 @@ Item {
         }
         onLoadFailed: root.sessionRows = []
     }
+    // desktop.json: Strillix's desktop model (the jacks' live workspaces and
+    // the active window). An absent file is no desktop; garbage keeps the
+    // last good one.
+    property var desktop: ({})
+    FileView {
+        id: desktopFile
+        path: (Quickshell.env("STRILLIX_ROOT") || (Quickshell.env("HOME") + "/.strillix")) + "/stage/desktop.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onTextChanged: {
+            var d = root.parseJson(desktopFile)
+            if (d) root.desktop = d
+        }
+        onLoadFailed: root.desktop = ({})
+    }
     FileView {
         id: hooksFile
         path: root.aoideRoot + "/state/stage/hooks.json"
@@ -210,34 +222,15 @@ Item {
         onTextChanged: {
             var d = root.parseJson(hooksFile)
             if (!d) return
-            var m = {}, at = {}
+            var m = {}
             var a = Array.isArray(d.hooks) ? d.hooks : []
             for (var i = 0; i < a.length; i++) {
                 if (!a[i] || !a[i].sessionId) continue
                 m[a[i].sessionId] = "" + (a[i].phase || "")
-                at[a[i].sessionId] = root._t(a[i].updatedAt)
             }
             root.hookPhase = m
-            root.detectActivity(at)
         }
         onLoadFailed: root.hookPhase = ({})
-    }
-    // Activity = a session's `hooks.json` `updatedAt` ADVANCING between two
-    // reads (never on the first read, never for a session first seen). It
-    // lights the switchboard only while the bar derives its ties (core's
-    // `activeAt` takes over when S3 lands, and this detector goes with the
-    // derivation bend).
-    property var _hookAt: ({})
-    property bool _hookInit: false
-    function detectActivity(at) {
-        var prev = root._hookAt, fire = []
-        if (root._hookInit)
-            for (var k in at)
-                if (prev[k] !== undefined && at[k] > prev[k]) fire.push(k)
-        root._hookAt = at
-        root._hookInit = true
-        if (fire.length === 0 || root.coreTies) return
-        Qt.callLater(function () { root.derivedActivity(fire) })
     }
     FileView {
         id: notificationsFile
@@ -361,163 +354,35 @@ Item {
     // ════════════════════════════════════════════════════════════════════════
     // THE SWITCHBOARD — jacks, routes, geometry
     // ════════════════════════════════════════════════════════════════════════
-    // core's fields when graph.json carries them; the derivation below until then.
-    // A SPECIAL workspace (a negative id: -98 scratch, -99) is never a jack,
-    // from either arm, and a tie with a negative end is dropped from the
-    // drawing; `wsReal` is the one test every join below uses.
+    // core's fields, from graph.json. A workspace with no positive number (a
+    // special or a named one) is never a jack, and a tie with such an end is
+    // dropped from the drawing; `wsReal` is the one test every join below uses.
     function wsReal(w) { return typeof w === "number" && w > 0 }
     readonly property var graphWs: {
         var m = {}
-        var a = root.coreTies
-            ? (Array.isArray(root.graphDoc.workspaces) ? root.graphDoc.workspaces : [])
-            : root.derived.workspaces
+        var a = (root.graphDoc && Array.isArray(root.graphDoc.workspaces)) ? root.graphDoc.workspaces : []
         for (var i = 0; i < a.length; i++)
             if (a[i] && root.wsReal(a[i].workspace)) m[a[i].workspace] = a[i]
         return m
     }
-    readonly property var graphTies: (root.coreTies
-        ? (Array.isArray(root.graphDoc.ties) ? root.graphDoc.ties : [])
-        : root.derived.ties).filter(function (e) { return e && root.wsReal(e.from) && root.wsReal(e.to) })
-
-    // ════════════════════════════════════════════════════════════════════════
-    // DERIVED TIES — the bend (design/coverage.md, "The derivation bend";
-    // intent §3.2 "Where ties come from"). DELETE THIS BLOCK WHEN S3 LANDS:
-    // `coreTies` becomes always-true, and `derived`, `toplevelWs`, `normAddr`
-    // and `derivedActivity` go with it (the two `root.coreTies ? … : derived`
-    // switches above collapse to their core arm, detectActivity's
-    // `derivedActivity` call goes, and so does `sessionJack`'s derived arm).
-    //
-    // Until core publishes graph.json `workspaces`/`ties`/`activeAt`, the bar
-    // joins three published facts itself — paint over published data, never
-    // a new fact, and no edge is ever invented:
-    //   jack      a session's `sessions.json` `windowAddress` matched to the
-    //             Hyprland toplevel of that address → the toplevel's workspace.
-    //             No window (or no live toplevel for it) → no jack.
-    //   spawned   a graph.json `spawned` edge whose two sessions sit on
-    //             DIFFERENT jacks → one `spawned` tie, parent jack → child jack
-    //   project   sessions anchored to one project (`anchors` edges) on 2+
-    //             jacks → one bus per project (a chain; the routing unions it)
-    //   label     the project anchoring the most of a jack's sessions; an
-    //             even split labels nothing
-    //   activity  a session's `hooks.json` `updatedAt` advancing lights its
-    //             jack, and runs the spawned tie to its parent (child → parent)
-    // ════════════════════════════════════════════════════════════════════════
-    readonly property bool coreTies: !!root.graphDoc
-        && (Array.isArray(root.graphDoc.workspaces) || Array.isArray(root.graphDoc.ties))
+    readonly property var graphTies: ((root.graphDoc && Array.isArray(root.graphDoc.ties)) ? root.graphDoc.ties : [])
+        .filter(function (e) { return e && root.wsReal(e.from) && root.wsReal(e.to) })
 
     // Hyprland addresses: IPC gives "5ae0cc967840" or "0x5ae0cc967840"
     function normAddr(a) {
         var s = ("" + (a || "")).trim().toLowerCase()
         return s.indexOf("0x") === 0 ? s.slice(2) : s
     }
-    // address → workspace id, from every live toplevel (the global list, and
-    // each workspace's own list as a fallback when a toplevel's workspace is unset)
-    readonly property var toplevelWs: {
-        var m = {}
-        var ws = (Hyprland.workspaces && Hyprland.workspaces.values) ? Hyprland.workspaces.values : []
-        for (var i = 0; i < ws.length; i++) {
-            var w = ws[i]
-            if (!w || !(w.id > 0)) continue
-            var tl = (w.toplevels && w.toplevels.values) ? w.toplevels.values : []
-            for (var j = 0; j < tl.length; j++)
-                if (tl[j] && tl[j].address) m[root.normAddr(tl[j].address)] = w.id
-        }
-        var all = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
-        for (var k = 0; k < all.length; k++) {
-            var t = all[k]
-            if (t && t.address && t.workspace && t.workspace.id > 0) m[root.normAddr(t.address)] = t.workspace.id
-        }
-        return m
-    }
-    readonly property var derived: {
-        var out = { workspaces: [], ties: [], sessionWs: {}, parentOf: {} }
-        if (root.coreTies) return out
-        // 1. session → jack, through its window only
-        var wsOf = {}, liveOn = {}
-        var rows = root.sessionRows
-        for (var i = 0; i < rows.length; i++) {
-            var s = rows[i]
-            if (!s) continue
-            var id = "" + (s.sessionId || s.id || "")
-            var addr = root.normAddr(s.windowAddress)
-            var w = addr ? root.toplevelWs[addr] : undefined
-            if (!id || !(w > 0)) continue
-            wsOf[id] = w
-            if (!s.endedAt) liveOn[w] = (liveOn[w] || 0) + 1
-        }
-        // 2. the published edges
-        var E = (root.graphDoc && Array.isArray(root.graphDoc.edges)) ? root.graphDoc.edges : []
-        function sid(ref) { var v = "" + (ref || ""); return v.indexOf("session:") === 0 ? v.slice(8) : "" }
-        var seen = {}, anchored = {}
-        for (var e = 0; e < E.length; e++) {
-            var g = E[e]
-            if (!g) continue
-            if (g.kind === "spawned") {
-                var p = sid(g.from), c = sid(g.to)
-                if (!p || !c) continue
-                out.parentOf[c] = p
-                var pw = wsOf[p], cw = wsOf[c]
-                if (pw > 0 && cw > 0 && pw !== cw && !seen[pw + ">" + cw]) {
-                    seen[pw + ">" + cw] = true
-                    out.ties.push({ from: pw, to: cw, kind: "spawned" })
-                }
-            } else if (g.kind === "anchors") {
-                var pj = "" + (g.from || ""), ss = sid(g.to)
-                if (pj.indexOf("project:") !== 0 || !ss) continue
-                pj = pj.slice(8)
-                if (!(wsOf[ss] > 0)) continue
-                if (!anchored[pj]) anchored[pj] = {}
-                anchored[pj][wsOf[ss]] = (anchored[pj][wsOf[ss]] || 0) + 1
-            }
-        }
-        // 3. a bus per project on 2+ jacks
-        var count = {}                                    // ws → project → sessions
-        for (var pr in anchored) {
-            var jw = Object.keys(anchored[pr]).map(function (x) { return parseInt(x) })
-            jw.sort(function (a, b) { return a - b })
-            for (var q = 0; q < jw.length; q++) {
-                if (!count[jw[q]]) count[jw[q]] = {}
-                count[jw[q]][pr] = anchored[pr][jw[q]]
-                if (q > 0) out.ties.push({ from: jw[q - 1], to: jw[q], kind: "project", project: pr })
-            }
-        }
-        // 4. labels: the most sessions wins; an even split shows none
-        for (var wk in count) {
-            var best = "", bestN = 0, even = false
-            for (var pn in count[wk]) {
-                var n = count[wk][pn]
-                if (n > bestN) { best = pn; bestN = n; even = false }
-                else if (n === bestN) even = true
-            }
-            if (best && !even) out.workspaces.push({ workspace: parseInt(wk), project: best, live: liveOn[wk] || 0 })
-        }
-        out.sessionWs = wsOf
-        return out
-    }
-    function derivedActivity(ids) {
-        if (root.coreTies) return
-        var D = root.derived
-        for (var i = 0; i < ids.length; i++) {
-            var w = D.sessionWs[ids[i]]
-            if (!(w > 0)) continue
-            root.fireLamp("w:" + w)
-            var p = D.parentOf[ids[i]], pw = p ? D.sessionWs[p] : undefined
-            if (pw > 0 && pw !== w) root.fireLamp("s:" + pw + ">" + w, true)
-        }
-    }
-    // ═══ end of the derivation bend ═════════════════════════════════════════
 
-    // session id → jack: core's `workspaces[].sessions` when graph.json
-    // carries them; the derivation's window → toplevel join until then
-    // (that arm goes with the bend). A session with no window has no jack.
+    // session id → jack: core's `workspaces[].sessions`; a session core has
+    // placed on no workspace has no jack.
     function sessionOf(ref) {
         var v = "" + (ref || "")
         return v.indexOf("session:") === 0 ? v.slice(8) : v
     }
     readonly property var sessionJack: {
-        if (!root.coreTies) return root.derived.sessionWs
         var m = {}
-        var a = Array.isArray(root.graphDoc.workspaces) ? root.graphDoc.workspaces : []
+        var a = (root.graphDoc && Array.isArray(root.graphDoc.workspaces)) ? root.graphDoc.workspaces : []
         for (var i = 0; i < a.length; i++) {
             var w = a[i]
             if (!w || typeof w.workspace !== "number" || !(w.workspace > 0)) continue
@@ -536,14 +401,15 @@ Item {
 
     readonly property var hyprWs: {
         var m = {}
-        var vs = (Hyprland.workspaces && Hyprland.workspaces.values) ? Hyprland.workspaces.values : []
+        var vs = Array.isArray(root.desktop.workspaces) ? root.desktop.workspaces : []
         for (var i = 0; i < vs.length; i++)
             if (vs[i] && vs[i].id > 0) m[vs[i].id] = vs[i]
         return m
     }
 
-    // The jacks: every live Hyprland workspace, plus any workspace core names
-    // (a session's, a binding's, a tie end) — so a label or tie never dangles.
+    // The jacks: every numbered workspace in desktop.json, plus any workspace
+    // core names (a session's, a binding's, a tie end) — so a label or tie
+    // never dangles.
     readonly property var jacks: {
         var ids = {}
         var k
@@ -569,17 +435,14 @@ Item {
                 sess.push(s[q])
                 if (s[q].state === "awaiting") urgent = true
             }
-            var tops = (w && w.toplevels && w.toplevels.values) ? w.toplevels.values.length : 0
+            var tops = (w && Array.isArray(w.windows)) ? w.windows.length : 0
             out.push({
                 id: id,
-                ws: w,
+                key: w ? w.key : "",
                 focused: !!(w && w.focused),
                 urgent: urgent || !!(w && w.urgent),
                 occupied: tops > 0 || sess.length > 0 || !!(g && g.live > 0),
                 project: (g && typeof g.project === "string") ? g.project : "",
-                // the BINDING: core's `project` only — the derivation's label
-                // is a guess from anchors, never a binding a chip may light
-                bound: (root.coreTies && g && typeof g.project === "string") ? g.project : "",
                 live: g ? (g.live || 0) : sess.length,
                 sessions: sess
             })
@@ -672,8 +535,8 @@ Item {
             var padW = num.length < 2 ? root.padH : root.kit.cells(num.length) + root.padH / 2
             var padX = Math.floor((slotW - padW) / 2)
             out.push({
-                id: j.id, ws: j.ws, focused: j.focused, urgent: j.urgent,
-                occupied: j.occupied, project: j.project, bound: j.bound, live: j.live,
+                id: j.id, key: j.key, focused: j.focused, urgent: j.urgent,
+                occupied: j.occupied, project: j.project, live: j.live,
                 sessions: j.sessions, num: num, badge: badge,
                 x: x,
                 w: root.kit.cells(n),
@@ -866,7 +729,7 @@ Item {
             if (R.lane < 0) continue
             var E = R.kind === "spawned" ? [R.from, R.to] : R.members
             if (E.indexOf(ia) >= 0 && E.indexOf(ib) >= 0) {
-                root.fireLamp("x:" + a + ">" + b, false, path(root.laneY(R.lane)))
+                root.fireLamp("x:" + a + ">" + b, path(root.laneY(R.lane)))
                 return
             }
         }
@@ -880,14 +743,12 @@ Item {
             { x: tx, y: root.leadTop, w: W, h: y + W - root.leadTop },
             { x: Math.min(fx, tx), y: y, w: Math.abs(tx - fx) + W, h: W }
         ]
-        root.fireLamp("x:" + a + ">" + b, false, path(y), wire)
+        root.fireLamp("x:" + a + ">" + b, path(y), wire)
     }
 
-    // `upward`: run the wire backwards, child jack → parent jack (a derived
-    // activity is the child reporting in; core's `activeAt` runs from → to).
     // `path`/`wire` (sends only): the polyline to run, and the transient wire
     // drawn under it for this run only.
-    function fireLamp(key, upward, path, wire) {
+    function fireLamp(key, path, wire) {
         if (root._lamps[key]) return                    // coalesce into the one in flight
         var pts = null
         if (path) {
@@ -901,7 +762,6 @@ Item {
         } else {
             pts = root.schematic.paths[key] || null     // a badge carries no wire to run
             if (!pts) return
-            if (upward) pts = pts.slice().reverse()
         }
         var o = lampComp.createObject(board, { key: key, pts: pts, wire: wire || [], dur: root.lampMs })
         if (o) root._lamps[key] = o
@@ -1302,7 +1162,7 @@ Item {
     function settleWsPending() {
         var p = root.wsPending
         if (!p) return
-        var g = root.coreTies ? root.graphWs[p.ws] : null
+        var g = root.graphWs[p.ws]
         var bound = (g && typeof g.project === "string") ? g.project : ""
         if ((p.action === "set" && bound === p.project) || (p.action === "clear" && bound === "")) {
             root.wsPending = null
@@ -1687,10 +1547,10 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     hoverEnabled: true
-                    cursorShape: jack.modelData.ws ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: jack.modelData.key ? Qt.PointingHandCursor : Qt.ArrowCursor
                     onEntered: root.jackEnter(jack.modelData.id)
                     onExited: root.jackLeave()
-                    onClicked: if (jack.modelData.ws && jack.modelData.ws.activate) jack.modelData.ws.activate()
+                    onClicked: if (jack.modelData.key) root.bridge.focusWorkspace(jack.modelData.key)
                 }
             }
         }
@@ -1702,12 +1562,13 @@ Item {
     // An agent's terminal title leads with the harness's own spinner glyph
     // (✳ ◑ ⠂ …), which animates in the title itself. The bar strips it and
     // paints its own lamp in a reserved cell: the window's session state from
-    // hooks.json (sessions.json `windowAddress` → the active toplevel), a hard
-    // blink in and out while working, steady otherwise, the cell empty for a
-    // window with no session. The blink Timer runs only while it is shown.
+    // hooks.json (sessions.json `windowAddress` → desktop.json's active
+    // window), a hard blink in and out while working, steady otherwise, the
+    // cell empty for a window with no session. The blink Timer runs only while
+    // it is shown.
     readonly property string activeAddr:
-        Hyprland.activeToplevel && Hyprland.activeToplevel.address
-            ? root.normAddr(Hyprland.activeToplevel.address) : ""
+        root.desktop.activeWindow && root.desktop.activeWindow.address
+            ? root.normAddr(root.desktop.activeWindow.address) : ""
     readonly property string activeState: {
         if (!root.activeAddr) return ""
         var a = root.sessionRows
@@ -1757,8 +1618,8 @@ Item {
         x: board.x + board.width + root.kit.cells(2) + (root.activeState !== "" ? root.kit.cells(2) : 0)
         width: Math.max(0, right.x - root.kit.cells(2) - x)
         visible: right.x - root.kit.cells(2) - board.x - board.width - root.kit.cells(2) >= root.kit.cells(8)
-        text: (Hyprland.activeToplevel && Hyprland.activeToplevel.title)
-            ? root.stripSpinner("" + Hyprland.activeToplevel.title) : ""
+        text: (root.desktop.activeWindow && root.desktop.activeWindow.title)
+            ? root.stripSpinner("" + root.desktop.activeWindow.title) : ""
         color: root.kit.dim
         font: root.kit.font
         textFormat: Text.PlainText
@@ -2378,10 +2239,10 @@ Item {
         var j = root.insightJack
         if (!j) return []
         var names = root.projectNames.slice()
-        if (j.bound && names.indexOf(j.bound) < 0) names.push(j.bound)
+        if (j.project && names.indexOf(j.project) < 0) names.push(j.project)
         var items = []
         for (var i = 0; i < names.length; i++) items.push({ kind: "proj", name: names[i] })
-        if (j.bound) items.push({ kind: "clear", name: "clear" })
+        if (j.project) items.push({ kind: "clear", name: "clear" })
         items.push({ kind: "new", name: "+ new" })
         var W = root.jackCols, lines = [], cur = [], used = 0
         for (var k = 0; k < items.length; k++) {
@@ -2511,7 +2372,7 @@ Item {
                             required property var modelData
                             readonly property var j: root.insightJack
                             readonly property var p: root.wsPending
-                            readonly property bool lit: modelData.kind === "proj" && !!j && modelData.name === j.bound
+                            readonly property bool lit: modelData.kind === "proj" && !!j && modelData.name === j.project
                                 || (modelData.kind === "new" && root.wsNamingHere)
                             readonly property bool pending: !!p && !!j && p.ws === j.id && (
                                 (modelData.kind === "proj" && p.action === "set" && p.project === modelData.name)

@@ -24,7 +24,7 @@
 //                             //   so the bar's sendCommand fallback, logged
 //                             //   in the canvas as bridge.sendCommand)
 // Everything else the bar reads, it reads itself (the root's stage files,
-// state/usage/now.json, Hyprland, the services) — this harness feeds it
+// state/usage/now.json, the services) — this harness feeds it
 // nothing, so the live path and the preview path are the same bar.
 //
 //   AOIDE_FLAKE_ROOT=<worktree> strillix preview \
@@ -79,8 +79,8 @@ Item {
         else if (c.pane) Qt.callLater(function () { b.previewPane(c.pane) })
         if (c.pane) retry.restart()
     }
-    // the jack row fills in when Hyprland's workspace list arrives, which can
-    // land after the first apply(); retry briefly until the pane is up
+    // the jack row fills in as the stage files load, which can land after
+    // the first apply(); retry briefly until the pane is up
     Timer {
         id: retry
         property int tries: 0
