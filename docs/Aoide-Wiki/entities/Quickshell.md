@@ -301,7 +301,7 @@ see a partial loss: the per-screen wallpaper (a `Variants` delegate over
 `Quickshell.screens`) re-homes itself after an output blip while a singleton
 window bound to the dead output does not, and one surviving surface kept the
 count nonzero for hours on osaka. The bar is now a `Variants` delegate too,
-and the dock follows `Hyprland.focusedMonitor`.
+and the dock follows the focused monitor.
 
 A failed or unparsable `hyprctl` call reads as unconfirmed, never as a
 shortfall; that guard is load-bearing, since the surface check is asked

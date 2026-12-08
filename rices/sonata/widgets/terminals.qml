@@ -1007,13 +1007,15 @@ Item {
                                                      && modelData.workspace !== null)
                                                         ? modelData.workspace : -1
                         readonly property string wsKey: gadget.workspaceKey(modelData.windowAddress)
-                        readonly property bool isMagic:   row.wsKey.indexOf("magic") !== -1
-                        readonly property bool isScratch: row.wsKey.indexOf("scratch") !== -1
+                        readonly property string specialKey: row.wsKey.indexOf("special:") === 0 ? row.wsKey : ""
+                        readonly property bool isMagic:   row.specialKey.indexOf("magic") !== -1
+                        readonly property bool isScratch: row.specialKey.indexOf("scratch") !== -1
                         readonly property bool wsSpecial: row.isMagic || row.isScratch
                         // the same hue the bar's ledger note wears for this
-                        // workspace (noteColor is safe for id <= 0) — the tag
-                        // and the bar's note always read in the same colour.
-                        readonly property color wsTagColor: gadget.theme.noteColor(row.wsId)
+                        // workspace (one with no number takes ws 1's, as the
+                        // bar's does) — the tag and the bar's note always read
+                        // in the same colour.
+                        readonly property color wsTagColor: gadget.theme.noteColor(row.wsId > 0 ? row.wsId : 1)
                         // blocked on a `sudo` password prompt — distinct from
                         // ordinary `awaiting` ("an agent permission answer"):
                         // this reads as "it's YOUR terminal password".

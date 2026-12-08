@@ -146,7 +146,9 @@
 //     module has — see the 2026-08-15 grounding on the seam below).
 //
 // Data sources (unchanged real Quickshell services — the plumbing survives):
-//   - Hyprland   → workspaces (WorkspaceRow) + active window title.
+//   - Desktop    → $STRILLIX_ROOT/stage/desktop.json via FileView (Strillix's
+//                  desktop model): workspaces (WorkspaceRow) + active window
+//                  title. A note's click goes out through bridge.focusWorkspace.
 //   - Pipewire   → default sink/source volume / muted, and the bluez node's
 //                  own `api.bluez5.profile` property (the profile READ).
 //   - Bluetooth  → bluez adapter power + connected device (Quickshell 0.3.0).
@@ -209,12 +211,14 @@ Item {
 // with its own hue, and rests on a soft accent highlight-pill. Resting theme
 // each carry their own hue (theme.noteColor cycles the 8-slot base16 accent
 // spread); urgent workspaces PULSE in glitchPink, overriding the resting hue.
-// Clicking a note activates its workspace (Hyprland activate(), no shell-out).
+// Clicking a note focuses its workspace (bridge.focusWorkspace, no shell-out).
 // Colour comes ONLY from the theme singleton, save one sanctioned literal:
 // the white outline on the selected glyph, for separation.
 component WorkspaceRow: Item {
     id: root
     required property var theme
+    required property var bridge
+    required property var desktop
 
     // ── Hover-preview bridge (concepts/Terminal-Commander) ─────────────────
     // shell.qml's shared QtObject. When the gadget-dock terminal roster is
@@ -225,8 +229,9 @@ component WorkspaceRow: Item {
     // Optional/null-safe: hosted without `shared`, the preview simply never fires.
     property var shared: null
     readonly property int hoveredWs: shared ? shared.hoveredWorkspace : -1
-    // Index in wsList of the previewed workspace (-1 when none / not live). No
-    // real Hyprland workspace carries id -1, so the sentinel naturally misses.
+    // Index in wsList of the previewed workspace (-1 when none / not live).
+    // desktop.json gives a numbered workspace its number and any other one
+    // id null, so the -1 sentinel never matches a workspace.
     readonly property int hoveredIndex: {
         var vs = root.wsList
         for (var i = 0; i < vs.length; i++)
@@ -250,14 +255,14 @@ component WorkspaceRow: Item {
     readonly property var noteGlyphs: ["♩", "♪", "♫", "♬", "𝅘𝅥𝅮", "𝅘𝅥𝅯"]
     function wsGlyph(ws) {
         if (!ws) return "♩"
-        var name = ("" + (ws.name || "")).toLowerCase()
+        var name = ws.special ? ("" + (ws.name || "")).toLowerCase() : ""
         if (name.indexOf("magic") !== -1) return "𝅘𝅥𝅱"
         if (name.indexOf("scratch") !== -1) return "𝄋"
         var id = ws.id || 1
         return root.noteGlyphs[(id - 1) % root.noteGlyphs.length]
     }
     function wsSpecial(ws) {
-        var name = ws ? ("" + (ws.name || "")).toLowerCase() : ""
+        var name = (ws && ws.special) ? ("" + (ws.name || "")).toLowerCase() : ""
         return name.indexOf("magic") !== -1 || name.indexOf("scratch") !== -1
     }
     // Resting-state hue — each workspace id gets its own distinct base16 accent
@@ -276,19 +281,20 @@ component WorkspaceRow: Item {
         return -deg * root.halfStep
     }
 
-    // Sorted live workspaces (by id) — ObjectModel exposes `.values`.
+    // Sorted live workspaces (by id), off desktop.json; a special or named
+    // workspace has id null and sorts first.
     readonly property var wsList: {
-        var vs = (Hyprland.workspaces && Hyprland.workspaces.values)
-                 ? Hyprland.workspaces.values.slice() : []
+        var vs = root.desktop.workspaces ? root.desktop.workspaces.slice() : []
         vs.sort(function (a, b) { return (a.id || 0) - (b.id || 0) })
         return vs
     }
 
-    // Index of the focused note (drives the highlight-pill); -1 when none.
+    // Index of the focused note (drives the highlight-pill); -1 when none. An
+    // open special is `active` too in desktop.json, and never takes the pill.
     readonly property int activeIndex: {
         var vs = root.wsList
         for (var i = 0; i < vs.length; i++)
-            if (vs[i] && (vs[i].active || vs[i].focused)) return i
+            if (vs[i] && ((vs[i].active && !vs[i].special) || vs[i].focused)) return i
         return -1
     }
 
@@ -297,7 +303,7 @@ component WorkspaceRow: Item {
     // own colour, just emphasised. Falls back to the accent when nothing's active.
     readonly property color activeColor:
         (root.activeIndex >= 0 && root.wsList[root.activeIndex])
-        ? root.theme.noteColor(root.wsList[root.activeIndex].id)
+        ? root.wsColor(root.wsList[root.activeIndex])
         : root.theme.paletteAccent
 
     // ── The highlight-pill — a soft accent glow that eases under the played
@@ -376,14 +382,19 @@ component WorkspaceRow: Item {
         spacing: root.cellGap
         anchors.verticalCenter: parent.verticalCenter
 
+        // The model is the workspace COUNT, and each note reads its workspace
+        // by index. An array model would rebuild every note whenever any
+        // workspace in desktop.json changes (a focus move, a window opening),
+        // cutting short the swell, the urgent pulse and the hover. A count
+        // rebuilds them only when a workspace comes or goes.
         Repeater {
-            model: root.wsList
+            model: root.wsList.length
             delegate: Item {
                 id: cell
-                required property var modelData
                 required property int index
+                readonly property var ws: root.wsList[cell.index]
                 readonly property bool isActive: root.activeIndex === cell.index
-                readonly property bool isUrgent: cell.modelData && cell.modelData.urgent
+                readonly property bool isUrgent: cell.ws && cell.ws.urgent
                 // Previewed (a hovered terminal lives here) but NOT the active
                 // ws — the note tints holoBlue to echo the ring. Active/urgent
                 // both outrank the preview tint (they carry live meaning).
@@ -405,7 +416,7 @@ component WorkspaceRow: Item {
                     // Same pitchOffset-tracking fix as `highlight`/`previewRing`
                     // above — this cell's own note sits at its own staff degree,
                     // not cell's plain centre.
-                    anchors.verticalCenterOffset: root.pitchOffset(cell.modelData)
+                    anchors.verticalCenterOffset: root.pitchOffset(cell.ws)
                     width: 22
                     height: 22
                     radius: width / 2   // same circle as the active/preview marks
@@ -422,13 +433,13 @@ component WorkspaceRow: Item {
                 Text {
                     id: noteGlyph
                     anchors.horizontalCenter: parent.horizontalCenter
-                    y: (cell.height - height) / 2 + root.pitchOffset(cell.modelData)
-                    text: root.wsGlyph(cell.modelData)
-                    color: cell.isActive ? root.wsColor(cell.modelData)
+                    y: (cell.height - height) / 2 + root.pitchOffset(cell.ws)
+                    text: root.wsGlyph(cell.ws)
+                    color: cell.isActive ? root.wsColor(cell.ws)
                           : (cell.isUrgent ? root.theme.glitchPink
                                            : (cell.isHovered ? root.theme.paletteAccent
                                                              : (cell.isPreview ? root.theme.paletteAccent
-                                                                               : root.wsColor(cell.modelData))))
+                                                                               : root.wsColor(cell.ws))))
                     // Selected note = its OWN hue, swelled + pilled + given a
                     // WHITE outline (khoa) so it reads as highlighted against the
                     // opaque marble bar without changing its colour.
@@ -461,8 +472,8 @@ component WorkspaceRow: Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        if (cell.modelData && cell.modelData.activate)
-                            cell.modelData.activate()
+                        if (cell.ws)
+                            root.bridge.focusWorkspace(cell.ws.key)
                     }
                 }
             }
@@ -1100,7 +1111,25 @@ component WorkspaceRow: Item {
         when: root.wifiDev !== null
     }
 
-    // ── Window title (Hyprland active toplevel) with kaomoji empty-rewrite ──
+    // ── Desktop model (Strillix's stage/desktop.json) ──────────────────────
+    // The workspaces (WorkspaceRow) and the active window (the title and its
+    // kaomoji) come from here. An absent file is no desktop; garbage keeps the
+    // last good one (hazards.md, Files).
+    property var desktop: ({})
+    FileView {
+        id: desktopModel
+        path: (Quickshell.env("STRILLIX_ROOT") || (Quickshell.env("HOME") + "/.strillix")) + "/stage/desktop.json"
+        watchChanges: true
+        blockLoading: false
+        printErrors: false
+        onLoaded: {
+            try { root.desktop = JSON.parse(desktopModel.text()) || root.desktop } catch (e) {}
+        }
+        onLoadFailed: root.desktop = ({})
+        onFileChanged: reload()
+    }
+
+    // ── Window title (desktop.json activeWindow), kaomoji empty-rewrite ────
     // A small songbook of music kaomoji combos; the empty-title rewrite picks
     // one at RANDOM, re-rolled each time the active window changes, so an empty
     // workspace hums a fresh little face instead of the same hourly one.
@@ -1119,14 +1148,13 @@ component WorkspaceRow: Item {
     Component.onCompleted: { rollKaomoji(); _recountTray(); _rescanNetDevices() }
     // Re-roll on every active-window change — so landing on an empty workspace
     // shows a freshly-random face (it's only displayed when the title is empty).
-    Connections {
-        target: Hyprland
-        function onActiveToplevelChanged() { root.rollKaomoji() }
-    }
+    readonly property string activeAddress:
+        (root.desktop.activeWindow && root.desktop.activeWindow.address) || ""
+    onActiveAddressChanged: root.rollKaomoji()
     readonly property string kaomoji: kaomojiSet[kaomojiIdx]
     function winTitle() {
-        var t = (Hyprland.activeToplevel && Hyprland.activeToplevel.title)
-                ? ("" + Hyprland.activeToplevel.title) : ""
+        var w = root.desktop.activeWindow
+        var t = (w && w.title) ? ("" + w.title) : ""
         if (t.length === 0) return kaomoji
         if (t.length > 25) return t.substring(0, 24) + "…"
         return t
@@ -1436,6 +1464,8 @@ component WorkspaceRow: Item {
             anchors.verticalCenter: parent.verticalCenter
             theme: root.theme
             shared: root.shared
+            bridge: root.bridge
+            desktop: root.desktop
         }
         Barline {}
     }

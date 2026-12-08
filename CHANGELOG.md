@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Sonata's bar and dock read the desktop model
+
+- Sonata's bar takes its workspace notes and window title from `$STRILLIX_ROOT/stage/desktop.json` instead of Quickshell's Hyprland module, and its dock follows the monitor that file names as focused; a note's click focuses its workspace through the desktop bridge's `focusworkspace`. Quickshell gave a special or named workspace the id -1, the bar's own "nothing hovered" value, so the first such note wore the hover ring at rest. The desktop model gives it no id, so it rests in workspace 1's hue, and a named one, or a special one other than magic and scratch, shows `♩` where it showed nothing.
+- The magic and scratch marks, on the bar's notes and on the terminals widget's workspace tag, go only to special workspaces: a regular workspace whose name contains `magic` or `scratch` no longer wears one.
+
 ### The shell no longer ships the dock gadgets
 
 - The shell (`pkgs/strillix-shell`) no longer ships `ConductorGadget.qml`, `TerminalsGadget.qml`, `MetersGadget.qml`, `PowerVitalsGadget.qml` or `UsageGadget.qml`. No rice in the tree instantiated them: sonata's `conductor`, `terminals`, `meters`, `power` and `usage` widgets are their ports.

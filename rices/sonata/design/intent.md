@@ -455,3 +455,16 @@ not yet ended) names that terminal, "Kill terminal <name>"; anything else reads
   window's address, and a key naming `magic` or `scratch` wears that mark.
   The number tag, its hue and the bar hover still come from the row's
   number.
+
+- 2026-12-07: **The bar and the dock read Strillix's desktop model.** The
+  bar's workspace notes and window title and the dock's monitor come from
+  `$STRILLIX_ROOT/stage/desktop.json` in place of Quickshell's Hyprland
+  module, and a note's click focuses its workspace through
+  `bridge.focusWorkspace`. Quickshell gave a special or named workspace the
+  id -1, which is also the bar's "nothing hovered" value, so the first such
+  note wore the hover ring and gold at rest while the others wore clay
+  `base09`. The desktop model gives them no id: they rest in workspace 1's
+  hue (rust `base0F`, and the terminals tag with them), and a named one, or
+  a special one other than magic and scratch, shows `♩` where it showed
+  nothing. The ledger marks `𝅘𝅥𝅱` and `𝄋`, on the bar and on the terminals
+  tag, now go only to special workspaces.

@@ -414,9 +414,9 @@ is not.
 
 ## 10½. Live state sources beyond the stage files: the trace seam
 
-A widget's data comes from the bridge — stage files it watches (`sessions.json`,
-and for the terminals widget Strillix's terminal list `terminals.json` and
-desktop model `desktop.json`),
+A widget's data comes from the bridge — stage files it watches (`sessions.json`;
+Strillix's desktop model `desktop.json` for the bar, the dock and the terminals
+widget; and Strillix's terminal list `terminals.json` for the terminals widget),
 and, for the one READ the bridge answers, `ShellBridge.traceSession`. The
 conductor card's voice/tool lanes are the worked example, and the discipline is
 the contract:

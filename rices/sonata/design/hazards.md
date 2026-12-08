@@ -269,9 +269,10 @@ resetting to zero.
 
 - **QML never shells out.** Reading kernel state means reading a file
   (`bar.qml` parses `/proc/net/route` through a `FileView` — the
-  files-not-processes rule), and side effects go through `bridge.sendCommand`
-  or a Quickshell-native service call (`DesktopEntry.execute()`,
-  `Hyprland` workspace `activate()`).
+  files-not-processes rule), and side effects go through the bridge
+  (`bridge.sendCommand`, `bridge.focusWorkspace`) or a Quickshell-native
+  service write or call (`Pipewire.preferredDefaultAudioSink`, a Bluetooth
+  device's `connect()`).
 - **`ShellBridge` is OUTBOUND-only, and it only understands commands the daemon
   parses.** `{ cmd: "powermenu" }` went nowhere — shellbridge's parser never
   knew that command — so the bar's clef calls `.toggle()` on the injected

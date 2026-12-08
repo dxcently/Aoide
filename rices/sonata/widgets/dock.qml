@@ -69,7 +69,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import Quickshell.Io
 // Reaches the shell's shared components — WidgetSlot (every gadget anchor
 // below), RiceGadgets (the declared dock-kind widget host) and ScrollRail
@@ -172,6 +171,22 @@ PanelWindow {
         onLoaded: root.parseStage()
         onFileChanged: reload()
     }
+    // ── Desktop watch: the focused monitor's name for `screen` below, off
+    // Strillix's stage/desktop.json. An absent file is no monitor; garbage
+    // keeps the last good one (hazards.md, Files).
+    property string focusedMonitor: ""
+    FileView {
+        id: desktopModel
+        path: (Quickshell.env("STRILLIX_ROOT") || (Quickshell.env("HOME") + "/.strillix")) + "/stage/desktop.json"
+        watchChanges: true
+        blockLoading: false
+        printErrors: false
+        onLoaded: {
+            try { root.focusedMonitor = JSON.parse(desktopModel.text()).focusedMonitor || "" } catch (e) {}
+        }
+        onLoadFailed: root.focusedMonitor = ""
+        onFileChanged: reload()
+    }
     // A tiny debounce so a heartbeat rewrite of sessions.json that does NOT change
     // the awaiting-set never re-triggers or flickers the peek: parseStage stages a
     // raw value and (re)arms this timer; the value only commits to `anyAwaiting`
@@ -212,25 +227,24 @@ PanelWindow {
     // chrome. The dock is a SUMMONED overlay — one surface the user calls up,
     // so a copy per output would mean N summoned docks. It binds to the
     // focused monitor instead and re-homes when that changes, reading both
-    // `Hyprland.focusedMonitor` and `Quickshell.screens` so either notify
-    // re-runs the binding (a blip changes the screen list; moving focus
-    // changes the monitor).
+    // `focusedMonitor` (the desktop watch above) and `Quickshell.screens` so
+    // either notify re-runs the binding (a blip changes the screen list;
+    // moving focus changes the monitor).
     //
-    // Every hop is null-guarded, and the guard returns `null` rather than
-    // guessing: `focusedMonitor` is null before Hyprland's IPC answers, and
-    // during a blip its name can match no screen in Quickshell.screens. null
-    // hands placement back to the compositor — the behaviour this surface
-    // already had when it bound no screen at all, so the guard is strictly no
-    // worse than before. There is no monitor→screen accessor in the 0.3.1 API
-    // (HyprlandMonitor carries name/id/geometry, no screen), hence the name
-    // match.
+    // Every hop is guarded, and the guard returns `null` rather than
+    // guessing: `focusedMonitor` is "" before the desktop model's first
+    // write and while no monitor has focus, and during a blip its name can
+    // match no screen in Quickshell.screens. null hands placement back to the
+    // compositor — the behaviour this surface already had when it bound no
+    // screen at all, so the guard is strictly no worse than before. The
+    // desktop model names the monitor, hence the name match.
     anchors { left: true }
     screen: {
-        var mon = Hyprland.focusedMonitor
-        if (!mon) return null
+        var name = root.focusedMonitor
+        if (!name) return null
         var screens = Quickshell.screens
         for (var i = 0; i < screens.length; i++)
-            if (screens[i].name === mon.name) return screens[i]
+            if (screens[i].name === name) return screens[i]
         return null
     }
     margins.left: 0
