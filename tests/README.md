@@ -38,6 +38,12 @@ what those checks actually test.
   name each other, held against `crossings.golden`. A crossing the golden lacks
   fails the build, and so does one that is gone until `scan.pl tighten`
   shrinks the golden. Its README says how to read a failure.
+- `compositor-reads/` — `scan.pl`, wired as `checks.<system>.compositor-reads`
+  (`lib/checks.nix` Check 16): every line of a rice's or the shell's QML and JS
+  that reads the compositor itself, through Quickshell's `Hyprland` singleton,
+  `HyprlandToplevel` or `ToplevelManager`, or through `hyprctl`. Such a line
+  fails the build unless the scan names it as an exception, and so does an
+  exception whose line is gone.
 - `inventory.sh` — `tests/inventory.sh <flakeref> <host>`, the per-host
   evaluation inventory for the phase-5 gates: systemPackages names (an entry
   with no `name` keeps its outPath basename), the systemd unit namespaces

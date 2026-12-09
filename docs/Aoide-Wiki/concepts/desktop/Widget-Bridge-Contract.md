@@ -276,7 +276,16 @@ for Quickshell: render surfaces only]]) applied to the roster widgets:
 
 1. **Pure view.** Render the published fields. Never derive `state` (no regex on
    a state string), never enumerate the system (no `hyprctl`/`/proc`/MCP in QML),
-   never invent IPC.
+   never invent IPC. The desktop is `desktop.json`, and a click on it goes
+   through the bridge: no widget reads Quickshell's `Hyprland` singleton or its
+   events, nor the windows Quickshell lists without it (`HyprlandToplevel`,
+   `ToplevelManager`). `HyprlandFocusGrab` and `GlobalShortcut` read nothing,
+   and stay. The `compositor-reads` check (`lib/checks.nix`, Check 16) fails a
+   rice or shell file that uses any of these or runs `hyprctl`, except the two
+   reads its scan names: barcarolle's bar peek takes a window's capture handle
+   from the singleton, since a window's pixels are no file's to carry, and
+   barcarolle's launcher lists the key binds with `hyprctl binds`, which
+   `desktop.json` does not carry.
 2. **Single source of truth.** If a widget needs a fact, the BRIDGE must publish
    it — extend the schema, not the widget.
 3. **One canonical file per fact.** Watch `sessions.json` for sessions,

@@ -416,6 +416,9 @@
           nix-independence = checks.nixIndependence self;
           # Aoide and Strillix cross only where the golden says (see lib/checks.nix's Check 14).
           boundary = checks.boundary self;
+          # The rices and the shell take the desktop from Strillix's desktop.json
+          # and never read the compositor (see lib/checks.nix's Check 16).
+          compositor-reads = checks.compositorReads self;
           # §9(b): the SHIPPED generator, evaluated exactly as the runtime
           # evaluates it, reproduces `#ricesManifest` over the committed
           # rices — offline, no flake, no checkout.

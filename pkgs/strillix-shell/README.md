@@ -34,6 +34,11 @@ directory this package is built from — rename the directory and both follow.
   a capability that needs to be reachable from a terminal lands as a bridge
   first (root `AGENTS.md` house rule 7 — delete every `.qml`, is it still
   reachable?).
+- **Not a reader of the compositor.** The shell's QML takes the desktop from
+  Strillix's `stage/desktop.json` and clicks through the bridge; the
+  `compositor-reads` flake check fails a file under `qml/` that names
+  Quickshell's `Hyprland` singleton, `HyprlandToplevel`, `ToplevelManager` or
+  `hyprctl`.
 - **Not named `strillix`.** nixpkgs already carries an unrelated `strillix`, and
   `packages.strillix` is the core flake's rice output
   (`docs/architecture/PACKAGE-LAYOUT.md`, "Two binaries"). `strillix-shell` is the

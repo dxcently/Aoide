@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A check keeps the rices and the shell off the compositor
+
+- A new flake check, `compositor-reads` (`lib/checks.nix`, Check 16), scans every rice's QML and JS outside its `design/`, and the shell's `pkgs/strillix-shell/qml/`. It fails a line that names Quickshell's `Hyprland` singleton (a property, an event, an alias, a qualified name), `HyprlandToplevel` or `ToplevelManager` (the windows Quickshell lists without the singleton), or `hyprctl`; full-line comments, imports, `HyprlandFocusGrab` and `GlobalShortcut` pass.
+- Two reads are named exceptions in `tests/compositor-reads/scan.pl`: barcarolle's bar peek takes a window's capture handle from the singleton, and barcarolle's launcher lists the key binds with `hyprctl binds -j`. An exception allows one line, and an exception whose line is gone fails the check as well, so none outlives its read.
+- The widget contract's rule 1 (`Widget-Bridge-Contract.md`) states the rule: the desktop is `desktop.json`, a click on it goes through the bridge, and no widget reads the singleton, its events or the windows Quickshell lists without it.
+
 ### Barcarolle's widgets read the desktop model
 
 - Barcarolle's bar, dock, notifications, launcher, Shut Down dialog and lock face read `$STRILLIX_ROOT/stage/desktop.json`, through one helper (`widgets/Desktop.qml`), instead of Quickshell's Hyprland module: the bar's workspace buttons, drawers and peek, the focused monitor each surface opens on, a summons balloon's workspace and the lock's keyboard layout. Their clicks go through the desktop bridge: a workspace button and the dock's workspace headers through `focusworkspace`, a special drawer through `togglespecial`, and `+` through `focusmonitor` and `focusworkspace`; opening the peek asks for `desktoprefresh`.

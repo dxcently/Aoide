@@ -108,6 +108,16 @@
 #       Checks 11 and 12 call the generator themselves, so only this one
 #       exercises the call the runtime makes.
 #
+#   16. compositor-reads — the rices and the shell take the desktop from
+#       Strillix's `stage/desktop.json` and never read the compositor.
+#       `tests/compositor-reads/scan.pl` fails a line of a rice's or the
+#       shell's QML or JS that names Quickshell's `Hyprland` singleton (a
+#       property, an event, an alias), `HyprlandToplevel`, `ToplevelManager`
+#       or `hyprctl`, outside the exceptions it names, and fails an
+#       exception no line matches any more. Content lives in
+#       tests/compositor-reads/ — this file only invokes it (the same split
+#       as 8 and 14).
+#
 # 1–3 and 5 are written so they PASS TRIVIALLY where nothing populates the
 # registry they inspect yet (1) and become real as Wave-1 lanes/packages
 # land. Each resolves to a trivial derivation: it either builds (assertion
@@ -115,7 +125,7 @@
 # the same eval-time-assert shape against a fixed fixture instead of a
 # registry — always real, never trivially-empty. 13 is that shape over the
 # committed rices, one `readFile` per bar body. 4, 6, 7, 8, 9, 11, 12, 14,
-# and 15 are real `runCommand`s — each has to actually run a binary, so it
+# 15 and 16 are real `runCommand`s — each has to actually run a binary, so it
 # can only fail at build time, not eval time.
 { lib, pkgs }:
 let
@@ -1238,6 +1248,18 @@ let
         done
         printf 'aoide check generator-runtime: ok\n' > "$out"
       '';
+
+  # ── Check 16: the rices and the shell never read the compositor ────────────
+  # Thin wiring only, as for Check 14: which files the scan reads, what it
+  # counts as a compositor read and the exceptions it allows live in
+  # tests/compositor-reads/scan.pl, in its header and its `%ALLOWED`. `src` is
+  # the flake's own store copy, so the files scanned are the COMMITTED ones.
+  compositorReads =
+    src:
+    pkgs.runCommand "aoide-check-compositor-reads" { nativeBuildInputs = [ pkgs.perl ]; } ''
+      set -euo pipefail
+      perl ${src}/tests/compositor-reads/scan.pl ${src} > "$out"
+    '';
 in
 {
   inherit
@@ -1257,5 +1279,6 @@ in
     generatorOffline
     generatorRelocatable
     generatorRuntime
+    compositorReads
     ;
 }

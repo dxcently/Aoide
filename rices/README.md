@@ -78,6 +78,12 @@ wallpapers/<name>                              stage/wallpaper.json
 The `rice-runtime-untracked` flake check fails the tree if a `rice/` runtime
 dir is committed, so runtime state can never become load-bearing for the build.
 
+The `compositor-reads` flake check fails the tree if a rice's QML or JS reads
+the compositor itself, through Quickshell's `Hyprland` singleton,
+`HyprlandToplevel`, `ToplevelManager` or `hyprctl`, outside the reads its scan
+allows: a widget takes the desktop from Strillix's `stage/desktop.json` and
+clicks through the bridge.
+
 ## Creation vs. application
 
 | | writes | reads |

@@ -41,7 +41,8 @@ Outputs, all tolerant of empty layers so eval stays robust:
   (`surface-ownership`, `rice-runtime-untracked`, `rice-shape`, `fmt`,
   `discovery`, `phantom-commands`, `nix-independence`, `boundary`,
   `portability`, `nix-lint`, `theme-fanout`, `generator-offline`,
-  `generator-relocatable`, `bar-ricemode`, `generator-runtime`),
+  `generator-relocatable`, `bar-ricemode`, `generator-runtime`,
+  `compositor-reads`),
   one auto-generated `pkg-<name>` per discovered package, `aoide-clippy`
   (core's clippy `-D warnings` gate, from `pkgs/aoide/flake.nix`), plus the
   `vm-boot` headless boot test (below) and the `vm-lock-greeter` graphical

@@ -266,3 +266,17 @@ in git; `git log --follow -- rices/default/` finds it.
   this: Quickshell writes the Lua itself. A window is focused through the
   bridge's `focusWindow`, which checks that the window is still there
   before it dispatches.
+
+## The desktop is desktop.json (the rices' widgets, 2026-12-08)
+
+- **Read the desktop from `desktop.json` and click through the bridge.**
+  The 2026-12-01 and 2026-12-04 entries above describe barcarolle while it
+  still read Quickshell's `Hyprland` singleton. The rices that show the
+  desktop now take its workspaces, windows and monitors from Strillix's
+  `$STRILLIX_ROOT/stage/desktop.json`, where a window names its workspace
+  by the workspace's `key`, and click through the bridge (`focusWorkspace`,
+  `toggleSpecial`, `focusMonitor`), which writes the dispatch Lua itself.
+  The `compositor-reads` flake check fails a rice that names the singleton,
+  `HyprlandToplevel`, `ToplevelManager` or `hyprctl` outside the two reads
+  its scan allows: barcarolle's peek capture handle and its launcher's key
+  list.
