@@ -52,7 +52,7 @@ function layoutCode(s) {
     return layoutLanguages[language] || s.substring(0, 2).toUpperCase()
 }
 
-function className(w) { return (w && ((w.lastIpcObject && w.lastIpcObject["class"]) || (w.wayland && w.wayland.appId))) || "" }
+function className(w) { return (w && w["class"]) || "" }
 
 function scopeArgv(e) {
     var argv = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]

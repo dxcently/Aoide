@@ -88,8 +88,7 @@ PanelWindow {
 
     // ── open / close ─────────────────────────────────────────────────────
     function focusName() {
-        var mon = Hyprland.focusedMonitor
-        return mon ? mon.name : ""
+        return desktop.focusedMonitor
     }
     function focusedScreen() {
         var n = root.focusName(), s = Quickshell.screens
@@ -236,7 +235,7 @@ PanelWindow {
     }
     function jump(ws) {
         if (ws === null) return
-        Hyprland.dispatch("hl.dsp.focus({ workspace = " + ws + " })")
+        root.bridge.focusWorkspace("" + ws)
         root.hide()
     }
     function recheck() {
@@ -249,8 +248,8 @@ PanelWindow {
         root.hide()
     }
     function monitorOf(ws) {
-        var w = (Hyprland.workspaces && Hyprland.workspaces.values) ? Hyprland.workspaces.values : []
-        for (var i = 0; i < w.length; i++) if (w[i].id === ws) return w[i].monitor ? w[i].monitor.name : ""
+        var w = desktop.workspaces
+        for (var i = 0; i < w.length; i++) if (w[i].id === ws) return w[i].monitor
         return ""
     }
     function hatch(w, h) {
@@ -260,6 +259,7 @@ PanelWindow {
     }
 
     // ── files ────────────────────────────────────────────────────────────
+    Desktop { id: desktop }
     FileView {
         id: sessionsFile
         path: root.stageDir + "sessions.json"

@@ -44,7 +44,8 @@ Glass is a frame, content is a plate, light comes from above.
 ```
 
 - **Superbar**, 40px, bottom. Orb (0–54) · workspace strip from 58 · groove ·
-  special drawers · always-visible `+` · notification area: RICE cell,
+  special and named drawers (a click shows or hides a special workspace,
+  focuses a named one) · always-visible `+` · notification area: RICE cell,
   chevron overflow, agents, Action Center flag, battery (laptops only),
   network, volume · two-line clock · 15px show-desktop sliver. The battery
   cell is a small smoked-glass battery: a dark glass case with a metal nub, a
@@ -63,6 +64,9 @@ Glass is a frame, content is a plate, light comes from above.
   monitor's aspect: each window streams into its real position over the
   rice's wallpaper at 15 fps, shown or hidden workspace alike, and the streams
   stop when the peek closes. A window that cannot be captured shows its icon.
+  The windows and their places come from Strillix's `desktop.json`; only the
+  capture goes through Quickshell's Hyprland module, the one holder of a
+  window's capture handle.
   On a scrolling workspace the miniature is the stretch of the strip on the
   monitor, and a `+N` chip counts the windows scrolled off it.
 - **Start**: the ♪ orb opens the Win7 two-column Start menu as `mock.html`

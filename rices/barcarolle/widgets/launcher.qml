@@ -67,10 +67,8 @@ PanelWindow {
 
     // ── window: the front drawing plus a bleed for the pop-in overshoot, centred by the compositor ──
     property var targetScreen: null
-    readonly property string focusName: {
-        var mon = Hyprland.focusedMonitor
-        return mon ? mon.name : ""
-    }
+    Desktop { id: desktop }
+    readonly property string focusName: desktop.focusedMonitor
     function focusedScreen() {
         for (var i = 0; i < Quickshell.screens.length; i++)
             if (Quickshell.screens[i].name === root.focusName) return Quickshell.screens[i]

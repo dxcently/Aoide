@@ -4,7 +4,6 @@ import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import "Kit.js" as Kit
 import "Notice.js" as Notice
 
@@ -110,18 +109,15 @@ PanelWindow {
     readonly property int edge: Math.max(root.padX, root.pointAt - root.cardW / 2)
     readonly property real tailCx: Math.max(22, Math.min(root.cardW - 22, root.cardW - (root.pointAt - root.edge)))
 
+    Desktop { id: desktop }
     readonly property string meta: {
         root.tick
         if (!root.head) return ""
-        var tops = Hyprland.toplevels && Hyprland.toplevels.values ? Hyprland.toplevels.values : []
-        var where = root.summons ? Notice.place(root.sessions[root.head.sessionId], tops) : ""
+        var where = root.summons ? Notice.place(root.sessions[root.head.sessionId], desktop.windows, desktop.workspaces) : ""
         return [where || ("" + (root.head.app || "")), Notice.ago(root.head, Date.now())].filter(function (p) { return p !== "" }).join(" · ")
     }
 
-    readonly property string focusName: {
-        var mon = Hyprland.focusedMonitor
-        return mon ? mon.name : ""
-    }
+    readonly property string focusName: desktop.focusedMonitor
     screen: {
         var screens = Quickshell.screens
         for (var i = 0; i < screens.length; i++)

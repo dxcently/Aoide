@@ -39,15 +39,17 @@ function monoFont(px) { return Qt.font({ family: "Noto Sans Mono", pixelSize: px
 
 function bare(a) { return ("" + (a || "")).toLowerCase().replace(/^0x/, "") }
 
-function place(s, tops) {
+function place(s, windows, workspaces) {
     if (!s) return ""
     var segs = ("" + (s.cwd || "")).split("/").filter(function (p) { return p !== "" })
     var out = segs.length ? [segs[segs.length - 1]] : []
     var addr = bare(s.windowAddress)
-    for (var i = 0; addr !== "" && i < tops.length; i++)
-        if (bare(tops[i].address) === addr && tops[i].workspace) {
-            out.push("workspace " + ("" + tops[i].workspace.name).replace(/^special:/, ""))
-            break
-        }
+    for (var i = 0; addr !== "" && i < windows.length; i++) {
+        if (bare(windows[i].address) !== addr) continue
+        for (var j = 0; j < workspaces.length; j++)
+            if (workspaces[j].key === windows[i].workspace)
+                out.push("workspace " + ("" + workspaces[j].name).replace(/^special:/, ""))
+        break
+    }
     return out.join(" · ")
 }

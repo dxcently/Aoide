@@ -7,13 +7,13 @@
 // Any other host message (a hand-over, a question that is not a plain password
 // prompt) shows under or in the field, and the field takes an answer only while
 // the host asks for one.
-// Under Hyprland the keyboard layout badge follows its `activelayout` event.
+// The keyboard layout badge shows the main keyboard's layout from Strillix's
+// desktop model (desktop.json's `keyboardLayout`).
 // Paint only: the password goes to `auth.respond`,
 // and the host's PAM conversation decides. The face reports itself up with
 // `auth.ready` once created.
 import QtQuick
 import Quickshell
-import Quickshell.Hyprland
 import "Kit.js" as Kit
 
 Item {
@@ -74,12 +74,9 @@ Item {
         }
     }
 
-    Connections {
-        target: Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") ? Hyprland : null
-        function onRawEvent(event) {
-            if (event.name !== "activelayout") return
-            preview.layoutName = Kit.layoutCode(event.data.substring(event.data.lastIndexOf(",") + 1))
-        }
+    Desktop {
+        id: desktop
+        onKeyboardLayoutChanged: if (desktop.keyboardLayout !== "") preview.layoutName = Kit.layoutCode(desktop.keyboardLayout)
     }
 
     Keys.onPressed: event => {

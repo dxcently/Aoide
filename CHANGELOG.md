@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Barcarolle's widgets read the desktop model
+
+- Barcarolle's bar, dock, notifications, launcher, Shut Down dialog and lock face read `$STRILLIX_ROOT/stage/desktop.json`, through one helper (`widgets/Desktop.qml`), instead of Quickshell's Hyprland module: the bar's workspace buttons, drawers and peek, the focused monitor each surface opens on, a summons balloon's workspace and the lock's keyboard layout. Their clicks go through the desktop bridge: a workspace button and the dock's workspace headers through `focusworkspace`, a special drawer through `togglespecial`, and `+` through `focusmonitor` and `focusworkspace`; opening the peek asks for `desktoprefresh`.
+- A named workspace's drawer focuses its workspace and lights while that workspace shows. It toggled a special workspace of the same name instead, which Hyprland created empty, and it never lit.
+- The peek still captures each window through Quickshell's Hyprland module, the one holder of a window's capture handle, and finds the window there by its `desktop.json` address. Besides that, barcarolle uses only the module's focus grab and global shortcuts.
+- The lock face's keyboard badge shows the main keyboard's layout once `desktop.json` has loaded; before that, or without the file, it shows the first layout in `XKB_DEFAULT_LAYOUT`. It showed that first layout until Hyprland's first `activelayout` event, then the layout of whichever keyboard had switched.
+
 ### Cadenza's bar and dock read the desktop model
 
 - Cadenza's bar takes its jacks' live workspaces and its window title from `$STRILLIX_ROOT/stage/desktop.json` instead of Quickshell's Hyprland module, and its dock follows the monitor that file names as focused; a jack's click focuses its workspace through the desktop bridge's `focusworkspace`.

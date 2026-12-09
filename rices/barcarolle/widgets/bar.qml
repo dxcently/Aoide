@@ -28,12 +28,9 @@ Item {
     width: parent ? parent.width : implicitWidth
 
     property int tick: 0
-    Connections {
-        target: Hyprland
-        function onRawEvent(e) {
-            if (e.name === "activespecial") { Hyprland.refreshWorkspaces(); Hyprland.refreshMonitors() }
-            settle.restart()
-        }
+    Desktop {
+        id: desktop
+        onDocChanged: settle.restart()
     }
     Connections {
         target: DesktopEntries.applications
@@ -134,28 +131,27 @@ Item {
     function build(screenName) {
         root.tick
         if (!screenName) return { rows: [], drawers: [], lists: {} }
-        var wss = (Hyprland.workspaces && Hyprland.workspaces.values) ? Hyprland.workspaces.values : []
-        var tops = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : []
-        var mons = (Hyprland.monitors && Hyprland.monitors.values) ? Hyprland.monitors.values : []
-        var front = Hyprland.activeToplevel ? Hyprland.activeToplevel.address : ""
+        var wss = desktop.workspaces
+        var tops = desktop.windows
+        var mons = desktop.monitors
+        var front = desktop.activeWindow ? desktop.activeWindow.address : ""
         var rows = [], drawers = [], lists = {}
         for (var i = 0; i < wss.length; i++) {
             var w = wss[i]
             if (!w) continue
+            var id = w.id > 0 ? w.id : -1
             var shown = null
-            for (var q = 0; w.id < 0 && q < mons.length; q++) {
-                var sp = mons[q].lastIpcObject ? mons[q].lastIpcObject.specialWorkspace : null
-                if (sp && sp.name === w.name) shown = mons[q]
-            }
+            for (var q = 0; w.special && q < mons.length; q++)
+                if (mons[q].specialWorkspace === w.key) shown = mons[q]
             if (!shown && !w.monitor) continue
-            var mon = shown ? shown.name : w.monitor.name
+            var mon = shown ? shown.name : w.monitor
             var away = mon !== screenName
             var list = []
             for (var j = 0; j < tops.length; j++) {
                 var t = tops[j]
-                if (t.workspace !== w) continue
+                if (t.workspace !== w.key) continue
                 var c = Kit.className(t)
-                var fh = t.lastIpcObject && t.lastIpcObject.focusHistoryID !== undefined ? t.lastIpcObject.focusHistoryID : 999
+                var fh = typeof t.focusHistoryID === "number" ? t.focusHistoryID : 999
                 var se = root.sessByAddr[root.bare(t.address)]
                 list.push({
                     address: t.address, cls: c, title: t.title || c, icon: root.iconFor(c),
@@ -169,22 +165,24 @@ Item {
                 if (list[k].state === "awaiting") aw++
                 if (list[k].state === "working") wk++
             }
-            lists[w.id] = list
+            lists[id] = list
             var m = {
-                id: w.id,
+                id: id,
                 name: ("" + w.name).replace(/^special:/, ""),
-                ws: w,
+                key: w.key,
+                special: w.special === true,
+                layout: "" + (w.layout || ""),
                 wins: list.length,
                 icons: list.map(function (x) { return x.icon }),
-                active: w.id < 0 ? !!shown : w.active === true,
+                active: w.active === true,
                 urgent: w.urgent === true,
                 awaiting: aw,
                 working: wk,
                 mon: mon,
                 away: away
             }
-            if (m.wins === 0 && !m.active && !(w.lastIpcObject && w.lastIpcObject.ispersistent)) continue
-            if (w.id > 0) rows.push(m)
+            if (m.wins === 0 && !m.active && !w.persistent) continue
+            if (id > 0) rows.push(m)
             else drawers.push(m)
         }
         rows.sort(function (a, b) { return a.id - b.id })
@@ -194,11 +192,20 @@ Item {
 
     function nextEmpty() {
         var used = {}
-        var wss = Hyprland.workspaces.values
+        var wss = desktop.workspaces
         for (var k = 0; k < wss.length; k++) used[wss[k].id] = true
         var n = 1
         while (used[n]) n++
         return n
+    }
+
+    // The peek's capture handle for a window, by its desktop.json `address`: the
+    // one read the bar makes of Quickshell's Hyprland singleton, since a window's
+    // pixels are no file's to carry.
+    function handleOf(addr) {
+        var ts = Hyprland.toplevels.values
+        for (var i = 0; i < ts.length; i++) if (root.bare(ts[i].address) === root.bare(addr)) return ts[i].wayland
+        return null
     }
 
     property date now: new Date()
@@ -759,7 +766,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: if (b.m.ws) b.m.ws.activate()
+            onClicked: root.bridge.focusWorkspace(b.m.key)
         }
     }
 
@@ -817,7 +824,7 @@ Item {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: Hyprland.dispatch("hl.dsp.workspace.toggle_special(" + JSON.stringify(dr.m.name) + ")")
+            onClicked: dr.m.special ? root.bridge.toggleSpecial(dr.m.key) : root.bridge.focusWorkspace(dr.m.key)
         }
     }
 
@@ -1374,7 +1381,7 @@ Item {
         function refresh() {
             var nm = root.build(win.screen ? win.screen.name : "")
             win.lists = nm.lists
-            var s = JSON.stringify(nm, function (k, v) { return k === "ws" || k === "lists" ? undefined : v })
+            var s = JSON.stringify(nm, function (k, v) { return k === "lists" ? undefined : v })
             if (s === win.sig) return
             win.sig = s
             win.model = nm
@@ -1566,8 +1573,8 @@ Item {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         var n = root.nextEmpty()
-                        if (win.screen) Hyprland.dispatch("hl.dsp.focus({ monitor = " + JSON.stringify(win.screen.name) + " })")
-                        Hyprland.dispatch("hl.dsp.focus({ workspace = " + n + " })")
+                        if (win.screen) root.bridge.focusMonitor(win.screen.name)
+                        root.bridge.focusWorkspace("" + n)
                     }
                 }
             }
@@ -1591,14 +1598,28 @@ Item {
                 return n
             }
             readonly property int count: win.peekList.length
-            readonly property var ws: win.peekBtn && win.peekBtn.m ? win.peekBtn.m.ws : null
+            readonly property var ws: win.peekBtn && win.peekBtn.m ? win.peekBtn.m : null
+            readonly property string wsKey: ws ? ws.key : ""
+            // the peeked workspace's windows, as their sorted addresses: the tiles'
+            // model, which changes only when that set does, so a window that moves
+            // or retitles keeps its tile and its capture
+            readonly property string addrs: {
+                var a = [], ts = desktop.windows
+                for (var i = 0; wsKey !== "" && i < ts.length; i++) if (ts[i].workspace === wsKey) a.push(ts[i].address)
+                return a.sort().join(" ")
+            }
+            function windowAt(addr) {
+                var ts = desktop.windows
+                for (var i = 0; i < ts.length; i++) if (ts[i].address === addr) return ts[i]
+                return null
+            }
             readonly property var scr: {
-                var n = ws && ws.monitor ? ws.monitor.name : ""
+                var n = ws ? ws.mon : ""
                 var s = Quickshell.screens
                 for (var i = 0; i < s.length; i++) if (s[i].name === n) return s[i]
                 return win.screen
             }
-            readonly property bool scrolling: !!ws && ws.lastIpcObject.tiledLayout === "scrolling"
+            readonly property bool scrolling: !!ws && ws.layout === "scrolling"
             function onOutput(ipc) {
                 var s = peek.scr
                 if (!s) return true
@@ -1608,18 +1629,18 @@ Item {
             readonly property int outside: {
                 var n = 0
                 if (scrolling) {
-                    var ts = ws.toplevels.values
+                    var ts = desktop.windows
                     for (var i = 0; i < ts.length; i++) {
-                        var ipc = ts[i].lastIpcObject
-                        if (ipc && ipc.at && ipc.size && !ipc.hidden && !peek.onOutput(ipc)) n++
+                        var ipc = ts[i]
+                        if (ipc.workspace === peek.wsKey && ipc.at && ipc.size && !ipc.hidden && !peek.onOutput(ipc)) n++
                     }
                 }
                 return n
             }
             readonly property real k: scr ? 240 / scr.width : 0.125
             readonly property int miniH: scr ? Math.round(240 * scr.height / scr.width) : 135
-            onVisibleChanged: if (visible) Hyprland.refreshToplevels()
-            onWsChanged: if (visible) Hyprland.refreshToplevels()
+            onVisibleChanged: if (visible) root.bridge.refreshDesktop()
+            onWsKeyChanged: if (visible) root.bridge.refreshDesktop()
             Timer { id: peekClock; interval: 66; repeat: true; running: peek.visible }
 
             Rectangle {
@@ -1682,11 +1703,11 @@ Item {
                             })
                         }
                         Repeater {
-                            model: peek.visible && peek.ws ? peek.ws.toplevels : null
+                            model: peek.visible && peek.addrs !== "" ? peek.addrs.split(" ") : []
                             Item {
                                 id: tile
                                 required property var modelData
-                                readonly property var ipc: modelData.lastIpcObject
+                                readonly property var ipc: peek.windowAt(modelData)
                                 readonly property bool placed: !!(ipc && ipc.at && ipc.size && peek.scr)
                                 visible: placed && !ipc.hidden && (!peek.scrolling || peek.onOutput(ipc))
                                 z: placed && ipc.floating ? 1 : 0
@@ -1697,7 +1718,7 @@ Item {
                                 ScreencopyView {
                                     id: sv
                                     anchors.fill: parent
-                                    captureSource: tile.modelData.wayland
+                                    captureSource: root.handleOf(tile.modelData)
                                     live: false
                                     Component.onCompleted: captureFrame()
                                     Connections { target: peekClock; function onTriggered() { sv.captureFrame() } }
@@ -1706,7 +1727,7 @@ Item {
                                     visible: !sv.hasContent
                                     anchors.centerIn: parent
                                     width: 16; height: 16
-                                    src: root.iconFor(Kit.className(tile.modelData))
+                                    src: root.iconFor(Kit.className(tile.ipc))
                                 }
                             }
                         }
