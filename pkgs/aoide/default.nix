@@ -165,6 +165,12 @@ rustPlatform.buildRustPackage {
   # matters: turn `doCheck` on with `cargoTestFlags` scoped to core crates.
   doCheck = paint;
 
+  # nixpkgs' cargo setup hook points libsqlite3-sys at a system sqlite through
+  # pkg-config; aoide-channels bundles its own, the same on every build.
+  preBuild = ''
+    export LIBSQLITE3_SYS_USE_PKG_CONFIG=0
+  '';
+
   # P-A8: relocate `strillix` into the `strillix` output. `cargoInstallHook` (like
   # every nixpkgs install hook) installs to $out regardless of the declared
   # `outputs` list, so all three binaries land in $out/bin first; this runs
