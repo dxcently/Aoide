@@ -391,6 +391,17 @@ mod tests {
             "ask.answer",
             "ask.list",
             "ask.watch",
+            "channel.add",
+            "channel.create",
+            "channel.list",
+            "channel.pin",
+            "channel.pins",
+            "channel.post",
+            "channel.read",
+            "channel.seen",
+            "channel.unpin",
+            "channel.unread",
+            "channel.wait",
             "conduct",
             "conductor",
             "config",
@@ -684,7 +695,7 @@ mod tests {
         let tools = aoide_server::mcp::tool_list(&r);
         let mut names: Vec<String> = tools["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
         names.sort();
-        let mut expected = vec!["graph", "guide", "mail", "mail.mark", "mail.read", "mail.show", "schema", "send", "session", "session.find", "session.watch", "soundcheck", "spawn"];
+        let mut expected = vec!["channel.list", "channel.pin", "channel.pins", "channel.post", "channel.read", "channel.seen", "channel.unread", "channel.wait", "graph", "guide", "mail", "mail.mark", "mail.read", "mail.show", "schema", "send", "session", "session.find", "session.watch", "soundcheck", "spawn"];
         expected.sort();
         assert_eq!(names, expected);
     }
@@ -710,7 +721,7 @@ mod tests {
             door: aoide_protocol::audit::Door::Cli,
         };
         let outcome = crate::dispatch::dispatch(&inv);
-        assert_eq!(outcome.data.as_ref().unwrap()["toolCount"], 13, "{outcome:?}");
+        assert_eq!(outcome.data.as_ref().unwrap()["toolCount"], 21, "{outcome:?}");
     }
 
     /// Golden snapshot: the commands an MCP caller may list and call. Every
@@ -720,7 +731,7 @@ mod tests {
         let r = crate::commands::all();
         let mut got: Vec<String> = r.commands().filter(|c| c.opens(aoide_protocol::audit::Door::Mcp)).map(|c| c.dotted()).collect();
         got.sort();
-        let mut expected = vec!["graph", "guide", "mail", "mail.mark", "mail.read", "mail.show", "schema", "send", "session", "session.find", "session.watch", "soundcheck", "spawn"];
+        let mut expected = vec!["channel.list", "channel.pin", "channel.pins", "channel.post", "channel.read", "channel.seen", "channel.unread", "channel.wait", "graph", "guide", "mail", "mail.mark", "mail.read", "mail.show", "schema", "send", "session", "session.find", "session.watch", "soundcheck", "spawn"];
         expected.sort();
         assert_eq!(got, expected, "MCP-open set drifted from the golden snapshot");
     }
@@ -830,6 +841,17 @@ mod tests {
             "ask.answer ask act",
             "ask.list ask list",
             "ask.watch ask watch",
+            "channel.add channel act",
+            "channel.create channel act",
+            "channel.list channel list",
+            "channel.pin channel act",
+            "channel.pins channel list",
+            "channel.post channel act",
+            "channel.read channel list",
+            "channel.seen channel act",
+            "channel.unpin channel act",
+            "channel.unread channel list",
+            "channel.wait channel watch",
             "conduct session act",
             "conductor none serve",
             "config config show",
@@ -997,6 +1019,7 @@ mod tests {
         }
         let expected: Vec<&str> = vec![
             "ask: list ok, show missing, watch ok, act ok",
+            "channel: list ok, show missing, watch ok, act ok",
             "config: list n/a: one config, show ok, watch missing, act ok",
             "event: list missing, show missing, watch ok, act n/a: producers write events, no verb does",
             "graph: list n/a: one graph per host, show ok, watch missing, act ok",

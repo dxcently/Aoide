@@ -41,7 +41,24 @@ Invariants an agent must hold while editing this crate. Each one has a test in
     uses `Instant`, which is monotonic, so a clock change cannot cut the wait
     short.
 
-Dependencies: `rusqlite` and `serde` only. Add nothing else.
+Dependencies: `rusqlite` and `serde` for the store; `aoide-protocol`,
+`aoide-storage` and `serde_json` for the `commands` module, which is the only
+code that reads them. Add nothing else.
+
+Caller rule (`commands.rs`): the caller is `caller()`. A sealed session is
+the agent, with the session id; otherwise the caller is the OS user. The OS
+user comes from the euid's passwd entry, never `$USER`. Handlers take their
+caller from `caller()` and only the pure functions below them see a `Who`,
+so tests inject one.
+
+Only `seen` moves a cursor. `read`, `unread`, `wait` and `pins` move none,
+and `read` with no `--after` starts from the caller's cursor, not from 0.
+
+The doors table in the `commands` module is the authority for who may call
+what over MCP. A command is open to MCP only where its `doors` say so.
+
+`wait` sleeps at most 250 ms per slice and re-reads the file, so a post from
+another process ends the wait within that bound.
 
 Extension points: a new operation is a method on `Store` plus a rule here and
 a test in `tests/rules.rs`. A change to the schema in `SCHEMA` needs a note in

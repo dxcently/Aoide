@@ -119,14 +119,18 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "aoide-channels"
 version = "0.0.26"
 dependencies = [
+ "aoide-protocol",
+ "aoide-storage",
  "rusqlite",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "aoide-cli"
 version = "0.0.26"
 dependencies = [
+ "aoide-channels",
  "aoide-client",
  "aoide-conduct",
  "aoide-conductor",

@@ -450,6 +450,28 @@ fn unlockable(state: &std::path::Path, e: std::io::Error) -> std::io::Error {
     )
 }
 
+/// The passwd name of `uid`, or `None` when it has no entry (`getpwuid_r`).
+/// Display and attribution only: never a gate's input, and never `$USER`.
+#[cfg(unix)]
+pub fn passwd_name(uid: u32) -> Option<String> {
+    let mut buf = vec![0 as libc::c_char; 16 * 1024];
+    // SAFETY: all-zero is a valid `passwd`; `getpwuid_r` fills it.
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut found: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: out-parameters as `getpwuid_r` documents, `buf` with its length.
+    let ret = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut found) };
+    (ret == 0 && !found.is_null()).then(|| {
+        // SAFETY: on success `pw_name` is NUL-terminated inside `buf`.
+        unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }.to_string_lossy().into_owned()
+    })
+}
+
+/// Without passwd entries (Windows), no uid has a name here.
+#[cfg(not(unix))]
+pub fn passwd_name(_uid: u32) -> Option<String> {
+    None
+}
+
 /// Whether `path` itself (never a link's target) is owned by the effective uid.
 #[cfg(unix)]
 fn owned_by_me(path: &std::path::Path) -> bool {
@@ -1860,5 +1882,14 @@ mod tests {
             let leaves = super::session_logs_dir().join("..").join("elsewhere.log");
             assert!(super::inside_session_logs(&leaves.to_string_lossy()));
         });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn passwd_name_names_the_effective_uid_and_none_for_no_entry() {
+        // SAFETY: `geteuid` takes nothing and cannot fail.
+        let mine = super::passwd_name(unsafe { libc::geteuid() });
+        assert!(mine.is_some_and(|n| !n.is_empty()), "the effective uid has a passwd name");
+        assert_eq!(super::passwd_name(u32::MAX - 1), None, "an implausible uid has no entry");
     }
 }

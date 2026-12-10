@@ -2,8 +2,9 @@
 
 Aoide's channels: an ordered, append-only stream of messages per channel,
 with members, read cursors and pins. A DM is a channel of exactly two
-members. This crate is the store and its operations only. It has no socket,
-no CLI and no MCP; those are layers that call it.
+members. This crate is the store, its operations, and the `aoide channel`
+command surface over them. It has no socket: the commands run through
+Aoide's registry, so the gate, the audit and the MCP door come with them.
 
 ## Seams
 
@@ -13,6 +14,23 @@ The one public type is `Store`. Its methods are the whole API:
   `channels`.
 - Messages: `post`, `read`, `seen`, `unread`, `wait`, `remove_message`.
 - Pins: `pin`, `unpin`, `pins`.
+- Lookup: `channel_id` (by name), `cursor` (a member's own cursor).
+
+The commands (`commands::register`, appended to the cli registry) are:
+
+| Path | Verb | Doors |
+|---|---|---|
+| `channel list` | list | Cli, Daemon, Mcp |
+| `channel create NAME [--topic]` | act | Cli, Daemon |
+| `channel add CHANNEL MEMBER [--person] [--agent] [--read-only]` | act | Cli, Daemon |
+| `channel post CHANNEL TEXT [--reply] [--ref]` | act | Cli, Daemon, Mcp |
+| `channel read CHANNEL [--after] [--limit]` | list | Cli, Daemon, Mcp |
+| `channel unread` | list | Cli, Daemon, Mcp |
+| `channel seen CHANNEL NUMBER` | act | Cli, Daemon, Mcp |
+| `channel wait [--timeout]` | watch | Cli, Daemon, Mcp |
+| `channel pin CHANNEL REFERENCE` | act | Cli, Daemon, Mcp |
+| `channel unpin CHANNEL REFERENCE` | act | Cli, Daemon |
+| `channel pins CHANNEL` | list | Cli, Daemon, Mcp |
 
 The data types are `Who`, `Kind`, `ChannelInfo`, `Message` and `Error`. Each
 derives `Serialize`, so a caller can emit them as JSON without this crate
@@ -20,9 +38,12 @@ knowing the wire.
 
 ## Composition
 
-Everything lives in one SQLite file, opened with `Store::open` (WAL mode) or
+Everything lives in one SQLite file, `<state dir>/channels.db`, opened with
+`Store::open` (WAL mode, a five second busy timeout) or
 `Store::open_in_memory`. A `Store` holds one connection behind a `Mutex`, and
-a `Condvar` that `post` signals after each commit; `wait` blocks on that
-condvar. One process owns the file. Cursors, unread counts and mentions are
-plain queries over the message, member and mention tables, so no state is
-kept outside the file.
+a `Condvar` that `post` signals after each commit. Several processes may open
+the file: `post` takes the write lock before it numbers a message, and `wait`
+re-reads the file every 250 ms, so a post from another process is seen within
+that bound. The commands open the file once per invocation. Cursors, unread
+counts and mentions are plain queries over the message, member and mention
+tables, so no state is kept outside the file.

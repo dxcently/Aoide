@@ -449,3 +449,11 @@ fn a_file_store_reopens_with_its_messages() {
     assert_eq!(msgs[0].text, "kept @bo");
     assert_eq!(msgs[0].mentions, vec!["bo".to_string()]);
 }
+
+#[test]
+fn channel_id_finds_a_channel_by_name_and_refuses_an_absent_one() {
+    let s = store();
+    let c = s.create_channel(&who("ana"), "general", "").unwrap();
+    assert_eq!(s.channel_id("general").unwrap(), c);
+    assert_eq!(s.channel_id("nowhere"), Err(Error::NoChannel));
+}

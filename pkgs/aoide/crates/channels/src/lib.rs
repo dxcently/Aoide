@@ -6,13 +6,20 @@ use std::path::Path;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
+
+pub mod commands;
 
 pub type Result<T> = std::result::Result<T, Error>;
 
 const MAX_TEXT_BYTES: usize = 16384;
 const MAX_READ: usize = 200;
+/// Longest a `wait` sleeps before it re-reads the file. A post from another
+/// process never signals this handle's condvar, so the poll is what sees it.
+const POLL: Duration = Duration::from_millis(250);
+/// How long a statement waits for another process's write lock.
+const BUSY: Duration = Duration::from_secs(5);
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS channels (
@@ -66,6 +73,7 @@ pub struct Store {
 impl Store {
     pub fn open(path: &Path) -> Result<Store> {
         let conn = Connection::open(path).map_err(db)?;
+        conn.busy_timeout(BUSY).map_err(db)?;
         conn.pragma_update(None, "journal_mode", "WAL").map_err(db)?;
         Store::init(conn)
     }
@@ -102,6 +110,25 @@ impl Store {
         join(&tx, id, by, true, true)?;
         tx.commit().map_err(db)?;
         Ok(id)
+    }
+
+    pub fn channel_id(&self, name: &str) -> Result<i64> {
+        let conn = self.lock()?;
+        conn.query_row("SELECT id FROM channels WHERE name = ?1", params![name], |r| r.get(0))
+            .optional()
+            .map_err(db)?
+            .ok_or(Error::NoChannel)
+    }
+
+    pub fn cursor(&self, channel: i64, member: &str) -> Result<i64> {
+        let conn = self.lock()?;
+        readable(&conn, channel, member)?;
+        conn.query_row(
+            "SELECT cursor FROM members WHERE channel = ?1 AND id = ?2",
+            params![channel, member],
+            |r| r.get(0),
+        )
+        .map_err(db)
     }
 
     pub fn dm(&self, a: &Who, b: &Who) -> Result<i64> {
@@ -214,7 +241,9 @@ impl Store {
         reference: Option<&str>,
     ) -> Result<Message> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        // Immediate: the write lock is taken before the number is read, so two
+        // processes posting at once cannot both read the same `last`.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         require_channel(&tx, channel)?;
         let me = membership(&tx, channel, author)?.ok_or(Error::NotMember)?;
         if !me.post {
@@ -341,7 +370,7 @@ impl Store {
             }
             conn = self
                 .wake
-                .wait_timeout(conn, deadline - now)
+                .wait_timeout(conn, (deadline - now).min(POLL))
                 .map_err(|_| Error::Db("the store lock was poisoned".into()))?
                 .0;
         }
