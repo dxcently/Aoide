@@ -21,7 +21,7 @@
 use crate::daemon::{read_capped_line, LineReadError, MAX_REQUEST_LINE_BYTES};
 use aoide_conduct::graph::channel_socket_path;
 use aoide_protocol::output::{Outcome, Status};
-use aoide_protocol::registry::Registry;
+use aoide_protocol::registry::{Command, Registry};
 use aoide_protocol::wire::{
     ExperimentalCapabilities, InitializeCapabilities, InitializeResult, JsonRpcResponse,
     ServerInfo, Tool, ToolAnnotations, ToolCallContent, ToolCallResult, ToolInputSchema, ToolList,
@@ -58,9 +58,16 @@ pub type DispatchFn = fn(&Invocation) -> Outcome;
 /// Generate the MCP `tools` array from the command schema. Each command →
 /// one tool named by its dotted path; its args/flags become the inputSchema.
 pub fn tool_list(registry: &Registry) -> Value {
+    tool_list_scoped(registry, &|_| true)
+}
+
+/// [`tool_list`] narrowed by `scope`: a command is listed only when it opens
+/// the MCP door AND `scope` admits it. The MCP HTTP door passes its channel-kind
+/// scope; stdio passes everything.
+pub(crate) fn tool_list_scoped(registry: &Registry, scope: &dyn Fn(&Command) -> bool) -> Value {
     let tools: Vec<Tool> = registry
         .commands()
-        .filter(|c| c.opens(Door::Mcp))
+        .filter(|c| c.opens(Door::Mcp) && scope(c))
         .map(|c| {
             let mut properties: BTreeMap<String, ToolProperty> = BTreeMap::new();
             let mut required: Vec<String> = Vec::new();
@@ -177,8 +184,20 @@ pub(crate) fn value_to_string(v: &Value) -> String {
 }
 
 /// Handle one JSON-RPC request, returning the response Value (or None for
-/// notifications that take no reply).
-fn handle(req: &Value, registry: &Registry, dispatch: DispatchFn) -> Option<Value> {
+/// notifications that take no reply). `dispatch` runs each `tools/call`.
+fn handle<D: Fn(&Invocation) -> Outcome>(req: &Value, registry: &Registry, dispatch: D) -> Option<Value> {
+    handle_scoped(req, registry, dispatch, &|_| true)
+}
+
+/// [`handle`] with `scope` narrowing `tools/list` and `tools/call` alike: a
+/// `tools/call` for a command `scope` refuses is an unknown tool, and is never
+/// dispatched.
+pub(crate) fn handle_scoped<D: Fn(&Invocation) -> Outcome>(
+    req: &Value,
+    registry: &Registry,
+    dispatch: D,
+    scope: &dyn Fn(&Command) -> bool,
+) -> Option<Value> {
     let id = req.get("id").cloned();
     let method = req.get("method").and_then(Value::as_str).unwrap_or("");
 
@@ -198,12 +217,13 @@ fn handle(req: &Value, registry: &Registry, dispatch: DispatchFn) -> Option<Valu
             };
             Ok(serde_json::to_value(init).expect("InitializeResult always serializes"))
         }
-        "tools/list" => Ok(tool_list(registry)),
+        "tools/list" => Ok(tool_list_scoped(registry, scope)),
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or(Value::Null);
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-            match invocation_from_call(name, &arguments, registry) {
+            let in_scope = registry.commands().any(|c| c.dotted() == name && scope(c));
+            match invocation_from_call(name, &arguments, registry).filter(|_| in_scope) {
                 Some(parsed) => {
                     let outcome = match parsed {
                         Ok(inv) => dispatch(&inv),

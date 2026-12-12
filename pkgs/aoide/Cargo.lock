@@ -243,6 +243,7 @@ dependencies = [
 name = "aoide-server"
 version = "0.0.26"
 dependencies = [
+ "aoide-channels",
  "aoide-client",
  "aoide-conduct",
  "aoide-protocol",

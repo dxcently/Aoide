@@ -22,7 +22,7 @@
 //! the DI seam cannot sever.)
 
 use aoide_protocol::output::Outcome;
-use aoide_protocol::registry::{cmd, flag, Registry};
+use aoide_protocol::registry::{arg, cmd, flag, Registry};
 use aoide_protocol::{Door, Invocation};
 use serde_json::json;
 
@@ -153,6 +153,47 @@ pub fn register_mail_serve(r: &mut Registry) {
         implemented: true,
         handler: handle_mail_serve,
         kind: "none", verb: "serve",
+    ));
+}
+
+/// `mcp token add|list|remove`: Cli door only. The MCP door is never given them,
+/// so an agent cannot reach them over the wire.
+pub fn register_mcp_tokens(r: &mut Registry) {
+    r.insert(cmd!(
+        path: ["mcp", "token", "add"],
+        summary: "Mint an MCP token for ID and print it once. --person makes an agent token acting for that person; without it the token is the person's own.",
+        args: [arg!("id", "string", true, "The agent id, or the person's id for a person token.")],
+        flags: [flag!("person", "string", "The person an agent token acts for.", value: "person")],
+        gated: false,
+        implemented: true,
+        handler: crate::mcp_tokens::handle_add,
+        examples: ["mcp token add claude-7 --person ana", "mcp token add ana"],
+        doors: &[Door::Cli],
+        kind: "token", verb: "act",
+    ));
+    r.insert(cmd!(
+        path: ["mcp", "token", "list"],
+        summary: "List the MCP tokens: who each acts for and when it was minted. Never shows a token or its hash.",
+        args: [],
+        flags: [],
+        gated: false,
+        implemented: true,
+        handler: crate::mcp_tokens::handle_list,
+        examples: ["mcp token list"],
+        doors: &[Door::Cli],
+        kind: "token", verb: "list",
+    ));
+    r.insert(cmd!(
+        path: ["mcp", "token", "remove"],
+        summary: "Remove the MCP token ID holds. The HTTP door refuses it from the next request on.",
+        args: [arg!("id", "string", true, "The agent or person whose token to remove.")],
+        flags: [],
+        gated: false,
+        implemented: true,
+        handler: crate::mcp_tokens::handle_remove,
+        examples: ["mcp token remove claude-7"],
+        doors: &[Door::Cli],
+        kind: "token", verb: "act",
     ));
 }
 

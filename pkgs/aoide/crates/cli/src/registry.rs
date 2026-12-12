@@ -440,6 +440,9 @@ mod tests {
             "mail.show",
             "make",
             "mcp.serve",
+            "mcp.token.add",
+            "mcp.token.list",
+            "mcp.token.remove",
             "melete.call",
             "melete.graph",
             "melete.status",
@@ -702,6 +705,24 @@ mod tests {
 
     /// The A2A card lists the commands that declare the A2A door, and only
     /// those: `send` and `spawn` (U5). A2A still routes both by hand.
+    /// `mcp serve --stdio --http` is one usage refusal, declared on the flags
+    /// (`conflicts`) and enforced by `Command::invoke`, never by the handler.
+    #[test]
+    fn mcp_serve_refuses_stdio_with_http_by_its_declared_conflict() {
+        let inv = aoide_protocol::Invocation {
+            path: vec!["mcp".into(), "serve".into()],
+            args: vec![],
+            flags: [("stdio".to_string(), "true".to_string()), ("http".to_string(), "true".to_string())]
+                .into_iter()
+                .collect(),
+            door: aoide_protocol::Door::Cli,
+        };
+        let r = crate::commands::all();
+        let out = r.get(&inv.path).expect("mcp serve is registered").invoke("aoide", &inv);
+        assert_eq!(out.status, aoide_protocol::output::Status::Usage, "{out:?}");
+        assert!(out.message.contains("http") && out.message.contains("stdio"), "{}", out.message);
+    }
+
     #[test]
     fn the_a2a_card_lists_the_commands_that_declare_a2a() {
         let r = crate::commands::all();
@@ -891,6 +912,9 @@ mod tests {
             "mail.show letter show",
             "make none none",
             "mcp.serve none serve",
+            "mcp.token.add token act",
+            "mcp.token.list token list",
+            "mcp.token.remove token act",
             "melete.call melete act",
             "melete.graph melete show",
             "melete.status melete show",
@@ -1037,6 +1061,7 @@ mod tests {
             "secret: list ok, show missing, watch missing, act ok",
             "secret-hold: list ok, show missing, watch ok, act ok",
             "session: list ok, show ok, watch ok, act ok",
+            "token: list ok, show missing, watch missing, act ok",
             "usage: list n/a: one rollup, show ok, watch missing, act n/a: the refresh is a bridge verb, not a command",
             "workspace: list ok, show ok, watch missing, act ok",
         ];

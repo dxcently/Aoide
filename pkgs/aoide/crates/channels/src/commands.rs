@@ -185,6 +185,13 @@ fn open() -> Result<Store, Error> {
 /// its person is the OS user. Otherwise the caller is the OS user. The OS user
 /// comes from the euid's passwd entry, never from `$USER`.
 pub fn caller() -> Who {
+    if let Some(net) = aoide_protocol::caller::net_caller() {
+        let kind = match net.kind {
+            aoide_protocol::caller::NetKind::Agent => Kind::Agent,
+            aoide_protocol::caller::NetKind::Person => Kind::Person,
+        };
+        return Who { id: net.agent, person: net.person, kind };
+    }
     let user = match own_user() {
         Some(PeerUser::Uid(uid)) => aoide_storage::fs::passwd_name(uid).unwrap_or_else(|| uid.to_string()),
         Some(PeerUser::Sid(sid)) => sid,
@@ -715,6 +722,17 @@ mod tests {
         assert_eq!(sealed, Who { id: "sess-9".into(), person: "khoa".into(), kind: Kind::Agent });
         let bare = caller_from(None, "khoa".into());
         assert_eq!(bare, Who { id: "khoa".into(), person: "khoa".into(), kind: Kind::Person });
+    }
+
+    #[test]
+    fn under_a_net_caller_the_caller_is_that_agent_or_that_person() {
+        use aoide_protocol::caller::{with_net_caller, NetCaller, NetKind};
+        let agent = NetCaller { agent: "claude-7".into(), person: "ana".into(), kind: NetKind::Agent };
+        let who = with_net_caller(agent, caller);
+        assert_eq!(who, Who { id: "claude-7".into(), person: "ana".into(), kind: Kind::Agent });
+        let person = NetCaller { agent: "ana".into(), person: "ana".into(), kind: NetKind::Person };
+        let who = with_net_caller(person, caller);
+        assert_eq!(who, Who { id: "ana".into(), person: "ana".into(), kind: Kind::Person });
     }
 
     #[test]

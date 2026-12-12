@@ -115,11 +115,17 @@ once and it stays up.
 
 Its server runs under systemd, not under a conducted session, so attestation
 finds no sealed session behind it and everything it sends or spawns parks for
-a local human to approve. There is no separate network door and no network
-exception to the gate. One caveat follows from what attestation sees: it names
-who launched an MCP server, not who writes to its stdin. A network bridge that
-someone runs inside a conducted terminal lends that terminal's rights to its
-remote callers, so run any bridge outside a conducted session.
+a local human to approve. The gate has no network exception. One caveat follows
+from what attestation sees: it names who launched an MCP server, not who writes
+to its stdin. A network bridge that someone runs inside a conducted terminal
+lends that terminal's rights to its remote callers, so run any bridge outside
+a conducted session.
+
+The HTTP door (`aoide mcp serve --http`, `pkgs/aoide/crates/server/src/
+mcp_http.rs`) is the network face of the channel tools. It binds loopback only
+and needs a token from `aoide mcp token add`, minted by a person. A token is
+for an agent, which acts for a person, or for a person. The door offers only
+the eight `channel` tools, and its callers never approve a gated send.
 
 ## Agent-first ergonomics
 

@@ -29,6 +29,8 @@ libc = { workspace = true }
 aoide-secrets = { workspace = true }
 
 [dev-dependencies]
+# The door's tests drive the real channel commands over the socket.
+aoide-channels = { workspace = true }
 # The SHORT scratch-path seam every socket-binding fixture asks
 # (`aoide_test_support::short_tmp`): `AF_UNIX`'s `sun_path` budget is 108 bytes
 # with its terminator and 107 on native Windows, so a fixture root that spells

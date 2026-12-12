@@ -23,11 +23,15 @@ pub fn register_mcp(r: &mut Registry) {
         path: ["mcp", "serve"],
         summary: "Run the stdio MCP server; its tool list is generated from this schema.",
         args: [],
-        flags: [flag!("stdio", "bool", "Serve over stdio (the per-session agent form).")],
+        flags: [
+            flag!("stdio", "bool", "Serve over stdio (the per-session agent form).", conflicts: &["http"]),
+            flag!("http", "bool", "Serve HTTP on 127.0.0.1 only: the channel tools, behind an `mcp token`.", conflicts: &["stdio"]),
+            flag!("port", "int", "The HTTP port for --http (default 8711)."),
+        ],
         gated: false,
         implemented: true,
         handler: handle_mcp_serve,
-        brief: "Serve the registry as a stdio MCP server.",
+        brief: "Serve the registry as a stdio or HTTP MCP server.",
         kind: "none", verb: "serve",
     ));
 }

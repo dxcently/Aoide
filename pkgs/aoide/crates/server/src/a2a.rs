@@ -111,7 +111,7 @@ const MAX_REQUEST: Duration = Duration::from_secs(15);
 /// Max in-flight connections. Past this, new connections get a fast `503`
 /// instead of a spawned handler thread, so a connection flood can't spawn
 /// unbounded threads.
-const MAX_CONN: usize = 64;
+pub(crate) const MAX_CONN: usize = 64;
 
 /// Absolute cap on one SSE stream's lifetime (`message/stream` /
 /// `tasks/resubscribe`). A never-terminal session — an idle agent that never
@@ -127,7 +127,7 @@ const STREAM_POLL: Duration = Duration::from_millis(750);
 
 /// Count of currently in-flight (spawned) connection-handler threads —
 /// paired with [`ConnGuard`] so the count is accurate even across a panic.
-static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+pub(crate) static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
 // ── The H1 mail adapter's own constants ─────────────────────────────────────
 //
@@ -5083,16 +5083,20 @@ fn stream_task<W: Write>(
 /// `Content-Length` bytes). Headers beyond `Content-Length` are read and
 /// discarded — this door doesn't need cookies/auth headers for the MVP.
 #[derive(Debug, PartialEq, Eq)]
-struct HttpRequest {
-    method: String,
-    path: String,
-    body: Vec<u8>,
+pub(crate) struct HttpRequest {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) body: Vec<u8>,
+    /// The `Origin` header's raw value, if the request carries one. Browsers send
+    /// it on every cross-site request; the MCP HTTP door refuses any request that
+    /// has it.
+    pub(crate) origin: Option<String>,
     /// The `Authorization` header's bearer token, if present and well-formed
     /// (CONTRACTS.md §6 amendment, 2026-08-18) — `Some(<token>)` for
     /// `Authorization: Bearer <token>`, `None` for a missing header or any
     /// other scheme. Every other header this door doesn't need is still read
     /// and discarded, same as before this field existed.
-    bearer: Option<String>,
+    pub(crate) bearer: Option<String>,
     /// The four P-P4 signed-request headers (`aoide_storage::wire_auth`'s
     /// `HEADER_*` constants), raw header VALUES, unvalidated — captured
     /// together so `verify_signed_request` can tell "no signature headers
@@ -5136,12 +5140,12 @@ fn extract_bearer(header_value: &str) -> Option<String> {
 /// too much" (413), and `handle_connection` needs that distinction to
 /// respond correctly instead of hardcoding 400 for everything.
 #[derive(Debug)]
-struct ParseError {
-    status: u16,
-    message: String,
+pub(crate) struct ParseError {
+    pub(crate) status: u16,
+    pub(crate) message: String,
     /// The peer connected and closed without sending a byte (a reachability
     /// probe): nothing to answer and nothing to audit.
-    idle: bool,
+    pub(crate) idle: bool,
 }
 
 impl ParseError {
@@ -5190,7 +5194,7 @@ fn read_bounded_line<R: BufRead>(r: &mut R, what: &str) -> Result<Option<String>
 /// connection's accept time) enforces an absolute wall-clock budget
 /// (`MAX_REQUEST`) across the whole parse, on top of the per-read socket
 /// timeout `handle_connection` sets.
-fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Result<HttpRequest, ParseError> {
+pub(crate) fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Result<HttpRequest, ParseError> {
     let check_deadline = |what: &str| -> Result<(), ParseError> {
         if start.elapsed() > MAX_REQUEST {
             Err(ParseError::new(400, format!("request deadline exceeded ({what})")))
@@ -5224,6 +5228,7 @@ fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Result<HttpReque
 
     let mut content_length: usize = 0;
     let mut bearer: Option<String> = None;
+    let mut origin: Option<String> = None;
     let mut signed_node: Option<String> = None;
     let mut signed_timestamp: Option<String> = None;
     let mut signed_nonce: Option<String> = None;
@@ -5250,6 +5255,8 @@ fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Result<HttpReque
                 content_length = value.parse().unwrap_or(0);
             } else if name.eq_ignore_ascii_case("authorization") {
                 bearer = extract_bearer(value);
+            } else if name.eq_ignore_ascii_case("origin") {
+                origin = (!value.is_empty()).then(|| value.to_string());
             } else if name.eq_ignore_ascii_case(aoide_storage::wire_auth::HEADER_NODE) {
                 signed_node = (!value.is_empty()).then(|| value.to_string());
             } else if name.eq_ignore_ascii_case(aoide_storage::wire_auth::HEADER_TIMESTAMP) {
@@ -5297,6 +5304,7 @@ fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Result<HttpReque
         method,
         path,
         body,
+        origin,
         bearer,
         signed_node,
         signed_timestamp,
@@ -5310,6 +5318,9 @@ fn status_reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         400 => "Bad Request",
+        202 => "Accepted",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         413 => "Payload Too Large",
@@ -5319,12 +5330,12 @@ fn status_reason(status: u16) -> &'static str {
 }
 
 /// Write one HTTP/1.1 response with a JSON body.
-fn write_http_response<W: Write>(w: &mut W, status: u16, body: &[u8]) -> std::io::Result<()> {
+pub(crate) fn write_http_response<W: Write>(w: &mut W, status: u16, body: &[u8]) -> std::io::Result<()> {
     write_http_response_with(w, status, body, &[])
 }
 
 /// [`write_http_response`] with `extra` header lines after `Connection: close`.
-fn write_http_response_with<W: Write>(w: &mut W, status: u16, body: &[u8], extra: &[(&str, String)]) -> std::io::Result<()> {
+pub(crate) fn write_http_response_with<W: Write>(w: &mut W, status: u16, body: &[u8], extra: &[(&str, String)]) -> std::io::Result<()> {
     let mut head = format!(
         "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         status_reason(status),
@@ -6301,7 +6312,7 @@ fn resolve_failure_sentinel() -> String {
 /// including on a handler-thread panic, so a slot is always released — a
 /// plain `fetch_add`/`fetch_sub` pair around the handler body would leak a
 /// slot forever if the handler ever panicked instead of returning `Err`.
-struct ConnGuard;
+pub(crate) struct ConnGuard;
 
 impl Drop for ConnGuard {
     fn drop(&mut self) {
@@ -8424,6 +8435,7 @@ mod tests {
         let audit_log = root.join("log");
         let body = serde_json::to_vec(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tasks/resubscribe", "params": { "id": "s1" } })).unwrap();
         let req = HttpRequest {
+            origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
             body,
@@ -8490,6 +8502,7 @@ mod tests {
         }))
         .unwrap();
         let req = HttpRequest {
+            origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
             body,
@@ -8579,6 +8592,7 @@ mod tests {
         }))
         .unwrap();
         let req = HttpRequest {
+            origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
             body,
@@ -8660,6 +8674,7 @@ mod tests {
         }))
         .unwrap();
         let req = HttpRequest {
+            origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
             body,
@@ -9353,6 +9368,7 @@ mod tests {
         let canonical = aoide_storage::wire_auth::canonical_string("POST", path, &timestamp, nonce, body, mesh);
         let signature = aoide_storage::wire_auth::sign_hex(kp, canonical.as_bytes());
         HttpRequest {
+            origin: None,
             method: "POST".to_string(),
             path: path.to_string(),
             body: body.to_vec(),
@@ -9397,6 +9413,7 @@ mod tests {
     #[test]
     fn verify_signed_request_with_no_headers_at_all_is_unsigned() {
         let req = HttpRequest {
+            origin: None,
             method: "POST".into(),
             path: "/".into(),
             body: b"{}".to_vec(),
@@ -9420,6 +9437,7 @@ mod tests {
         // the other three — refused OUTRIGHT, never treated as "unsigned"
         // (the brief's "unsigned-but-claiming-paired refusal" case).
         let req = HttpRequest {
+            origin: None,
             method: "POST".into(),
             path: "/".into(),
             body: b"{}".to_vec(),
@@ -14524,6 +14542,7 @@ mod tests {
     #[test]
     fn streaming_method_only_matches_the_two_sse_methods_on_post_root() {
         let mk = |method: &str, path: &str, body: &str| HttpRequest {
+            origin: None,
             method: method.into(),
             path: path.into(),
             body: body.as_bytes().to_vec(),
@@ -14557,6 +14576,7 @@ mod tests {
         let registry = Registry::new();
         let (status, body, _) = route(
             &HttpRequest {
+                origin: None,
                 method: "GET".into(),
                 path: "/nope".into(),
                 body: vec![],
@@ -14584,6 +14604,7 @@ mod tests {
 
         let (status, body, _) = route(
             &HttpRequest {
+                origin: None,
                 method: "GET".into(),
                 path: "/".into(),
                 body: vec![],
@@ -14625,6 +14646,7 @@ mod tests {
 
         for bearer in [None, Some("anything".to_string())] {
             let req = HttpRequest {
+                origin: None,
                 method: "GET".into(),
                 path: "/.well-known/agent-card.json".into(),
                 body: vec![],
@@ -14663,6 +14685,7 @@ mod tests {
     fn agent_card_get_with_token_and_no_bearer_is_stripped_to_exactly_three_keys() {
         let registry = Registry::new();
         let req = HttpRequest {
+            origin: None,
             method: "GET".into(),
             path: "/.well-known/agent-card.json".into(),
             body: vec![],
@@ -14708,6 +14731,7 @@ mod tests {
     fn agent_card_get_with_wrong_bearer_is_the_same_stripped_card() {
         let registry = Registry::new();
         let req = HttpRequest {
+            origin: None,
             method: "GET".into(),
             path: "/.well-known/agent-card.json".into(),
             body: vec![],
@@ -14743,6 +14767,7 @@ mod tests {
         let registry = Registry::new();
         let expected = agent_card_from_commands(registry.commands(), "127.0.0.1", 8710);
         let req = HttpRequest {
+            origin: None,
             method: "GET".into(),
             path: "/.well-known/agent-card.json".into(),
             body: vec![],
@@ -18559,6 +18584,7 @@ mod tests {
     /// One `HttpRequest` as the adapter's route sees it.
     fn mail_req(method: &str, path: &str, body: &[u8]) -> HttpRequest {
         HttpRequest {
+            origin: None,
             method: method.to_string(),
             path: path.to_string(),
             body: body.to_vec(),

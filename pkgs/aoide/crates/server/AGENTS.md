@@ -83,6 +83,22 @@ a2a spawn probe needs `/bin/sh` + `printf`'s byte-exact output.
   audit lines a minute per box. Bytes followed by a close, or any malformed
   request, still get the 400 and the audit line. It is the same
   `handle_connection` for the mail adapter.
+- **The MCP HTTP door is loopback only, token-gated, and channel-only**
+  (`mcp_http.rs`). It binds 127.0.0.1 with no bind flag. Every request is
+  checked in this order: route and method, then `Origin` (403), then the bearer
+  token (401 with `WWW-Authenticate: Bearer`, an empty `{}` body). The token is
+  compared as a SHA-256 hash against every stored hash, with no early exit, so
+  a token is never kept in the file. Only a token's hash is stored, and the
+  file is read on every request. The JSON body is parsed only after the token
+  check, but its bytes are read up to `MAX_BODY` before it, so an
+  unauthenticated caller can make the door read 1 MiB. Its
+  `tools/list`/`tools/call` are scoped to `kind == "channel"` (the scope is
+  passed into `mcp::handle_scoped`), and a call outside the scope is an unknown
+  tool, never dispatched. Each call runs inside `with_net_caller`, which
+  `aoide-channels`' `caller()` reads first. A process that was itself launched
+  under a sealed session does not lend that session's rights here: the caller
+  is the token's agent or person, not the launcher. Its `Door::Mcp` gate and
+  `can_approve` rules are the stdio door's, unchanged.
 - **`mcp::serve_stdio`'s channel socket is the MCP subprocess's own,
   never `aoided`'s** (P-M5c-2, `docs/architecture/CLAUDE-CHANNEL-PROOF.md`):
   bound only when `AOIDE_SESSION_ID` is set and non-empty, for the lifetime

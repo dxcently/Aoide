@@ -39,7 +39,7 @@ pub const SCHEMA_VERSION: &str = "0";
 pub const KINDS: &[&str] = &[
     "ask", "channel", "config", "content", "event", "graph", "hold", "job", "letter", "mailbox",
     "melete", "mesh", "node", "none", "note", "outbox", "pairing", "project",
-    "secret", "secret-hold", "session", "usage", "workspace",
+    "secret", "secret-hold", "session", "token", "usage", "workspace",
 ];
 /// The verbs (CONTRACTS.md §3, `verb`): `list` a set, `show` one, `watch` a
 /// stream a person reads, `act` on one, and `serve`: the command runs until

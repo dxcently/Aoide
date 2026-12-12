@@ -32,6 +32,8 @@ pub mod daemon;
 pub mod discovery;
 pub mod events;
 pub mod mcp;
+pub mod mcp_http;
+pub mod mcp_tokens;
 pub mod producers;
 
 /// A crate-wide lock serialising every test that mutates process-global env

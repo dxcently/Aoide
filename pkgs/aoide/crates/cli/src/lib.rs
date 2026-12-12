@@ -71,6 +71,27 @@ pub fn run_cli(argv: &[String]) -> i32 {
         // The registry + dispatcher are injected here (the DI seam
         // `aoide-server`'s module doc comment explains — `aoide-server` cannot
         // reach the crate-global, fully-assembled `dispatch::registry()` itself).
+        if inv.path == ["mcp", "serve"] && inv.flag_present("http") {
+            let port = match inv.flags.get("port") {
+                None => aoide_server::mcp_http::DEFAULT_PORT,
+                Some(v) => match v.parse::<u16>() {
+                    Ok(p) if p > 0 => p,
+                    _ => {
+                        return Some(protocol::door::emit(
+                            &output::Outcome::usage("mcp.serve", "`--port` takes a port number from 1 to 65535"),
+                            json,
+                        ))
+                    }
+                },
+            };
+            return Some(match aoide_server::mcp_http::serve(dispatch::registry(), dispatch::dispatch, port) {
+                Ok(()) => output::exit::OK,
+                Err(e) => {
+                    eprintln!("aoide mcp serve --http: {e}");
+                    output::exit::ERROR
+                }
+            });
+        }
         if inv.path == ["mcp", "serve"] && inv.flag_present("stdio") {
             return Some(match mcp::serve_stdio(dispatch::registry(), dispatch::dispatch) {
                 Ok(()) => output::exit::OK,

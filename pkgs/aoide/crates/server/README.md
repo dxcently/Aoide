@@ -239,6 +239,21 @@ terminal's rights to its remote callers.
   Stdout is one `Arc<Mutex<_>>` writer shared between the request loop and
   the listener thread, so a pushed notification and a `tools/call` reply
   can never interleave on the wire.
+  `serve_stdio` and the HTTP door share one per-message handler
+  (`mcp::handle_scoped`). Its `tools/list` and `tools/call` take a scope, and
+  stdio passes everything through.
+- `mcp_http` — the MCP HTTP door (`aoide mcp serve --http`): `POST /mcp`, one
+  JSON-RPC message in, one `application/json` reply out. It binds 127.0.0.1
+  only, with no bind flag, and refuses any request that carries an `Origin`
+  header. It checks the bearer token before it parses JSON, and reads the
+  token file on every request. It offers and calls only commands of kind
+  `channel`, each inside `with_net_caller`, so the gate and the audit apply
+  as on stdio. Connections share A2A's cap (`MAX_CONN`) and its slot count.
+- `mcp_tokens` — the door's tokens: one per agent or per person, minted by
+  `aoide mcp token add` and stored as SHA-256 hashes in
+  `<state dir>/mcp-tokens.json` (mode 0600). The text is shown once, at minting.
+  `aoide mcp token add|list|remove` are Cli-only and refuse an attested agent
+  session.
 - `a2a` — the serve half of A2A (JSON-RPC/HTTP/SSE); the client half stays in
   `aoide-client`. Both `message/send` arms park what they are given and deliver
   nothing, so neither files into the mailbase (messaging plan P-M1,

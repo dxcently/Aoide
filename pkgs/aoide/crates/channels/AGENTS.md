@@ -45,11 +45,13 @@ Dependencies: `rusqlite` and `serde` for the store; `aoide-protocol`,
 `aoide-storage` and `serde_json` for the `commands` module, which is the only
 code that reads them. Add nothing else.
 
-Caller rule (`commands.rs`): the caller is `caller()`. A sealed session is
-the agent, with the session id; otherwise the caller is the OS user. The OS
-user comes from the euid's passwd entry, never `$USER`. Handlers take their
-caller from `caller()` and only the pure functions below them see a `Who`,
-so tests inject one.
+Caller rule (`commands.rs`): the caller is `caller()`. A network caller
+(`aoide_protocol::caller::net_caller`, set by the MCP HTTP door for one call)
+comes first: an agent token is that agent acting for its person, and a person
+token is that person. Otherwise a sealed session is the agent, with the session
+id, and the caller is the OS user. The OS user comes from the euid's passwd
+entry, never `$USER`. Handlers take their caller from `caller()` and only the
+pure functions below them see a `Who`, so tests inject one.
 
 Only `seen` moves a cursor. `read`, `unread`, `wait` and `pins` move none,
 and `read` with no `--after` starts from the caller's cursor, not from 0.

@@ -89,6 +89,10 @@ crate; beyond that no `aoide-*` crate sits beneath it, and every other
   `ground` (`pub use ground::<module>`), so every `aoide_protocol::<module>`
   path still resolves. What each holds, and what an edit there must keep, is
   in `crates/ground`.
+- `caller` — the network caller: `NetCaller` (`agent`, `person`, `kind`) and
+  `with_net_caller`, which sets it for one dispatch on this thread and clears it
+  after, also after a panic. `aoide-channels`' `caller()` reads it first. Nothing
+  else reads it.
 - `output` — `Outcome` + exit codes, the generic envelope every command
   returns; also the taught-error shape (`Outcome::refuse`, `Kind`, `Fix`,
   `io_cause`/`serde_cause`) and the text render of `why`/`fix` and of an
