@@ -33,7 +33,10 @@ const pins = { 1: ["3"], 2: [], 3: [] };
 let signedIn = false;
 const fail = (what, why, fix) => ({ status: "error", message: what, data: { refusal: { kind: "refused", what, why, fix: { run: fix } } } });
 const ok = (message, data) => ({ status: "ok", message, data });
-const byName = (name) => chans.find((c) => c.name === name);
+const resolve = (ref) => {
+  const m = /^id:(\d+)$/.exec(String(ref));
+  return m ? chans.find((c) => c.id === Number(m[1])) : chans.find((c) => !c.dm && c.name === ref);
+};
 
 function info(c) {
   const mine = messages.filter((m) => m.channel === c.id && m.number > c.cursor && m.author !== me.id);
@@ -52,7 +55,7 @@ function run(tool, a) {
     pins[c.id] = [];
     return ok(`created channel ${a.name}`, { id: c.id, name: c.name });
   }
-  const c = byName(a.channel);
+  const c = resolve(a.channel);
   if (tool === "channel.wait") return ok("nothing addressed to you", { messages: [] });
   if (!c) return fail(`No channel named \`${a.channel}\`.`, "you can read no such channel", "aoide channel list");
   if (tool === "channel.add") {

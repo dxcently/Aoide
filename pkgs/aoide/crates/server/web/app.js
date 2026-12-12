@@ -18,18 +18,48 @@ const state = {
 let live = null;
 const SIGNED_OUT = Symbol("signed out");
 
+const BIDI = /[\u202A-\u202E\u2066-\u2069]/g;
+const ATTRS = new Set([
+  "type", "role", "aria-current", "aria-hidden",
+  "data-key", "data-channel", "data-thread", "data-pin", "data-unpin", "data-number",
+]);
+
+// Every piece of server text is shown through here: bidi controls are dropped.
+function clean(text) {
+  return String(text).replace(BIDI, "");
+}
+
+function put(el, text) {
+  el.textContent = clean(text);
+}
+
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v === false || v == null) continue;
     if (k === "class") el.className = v;
-    else if (k === "text") el.textContent = v;
-    else if (k.startsWith("on")) throw new Error("no handler attributes");
-    else el.setAttribute(k, v === true ? "" : v);
+    else if (k === "text") put(el, v);
+    else if (ATTRS.has(k)) el.setAttribute(k, v === true ? "" : v);
+    else throw new Error(`attribute not allowed: ${k}`);
   }
-  for (const kid of kids) if (kid != null) el.append(kid);
+  for (const kid of kids) if (kid != null) el.append(typeof kid === "string" ? clean(kid) : kid);
   return el;
 }
+
+// Re-render a container without dropping the keyboard focus it held.
+function keepFocus(container, render) {
+  const at = document.activeElement;
+  const key = at && container.contains(at) ? at.dataset.key : undefined;
+  render();
+  if (key) {
+    const again = [...container.querySelectorAll("[data-key]")].find((el) => el.dataset.key === key);
+    if (again) again.focus();
+  }
+}
+
+const target = (c) => (c.dm ? `id:${c.id}` : c.name);
+
+let sending = false;
 
 // The one transport. Everything the page says to the server goes through here.
 async function transport(method, path, body, signal) {
@@ -131,11 +161,11 @@ function appendText(parent, text, mentions) {
   for (const m of text.matchAll(/@[A-Za-z0-9_-]+/g)) {
     const id = m[0].slice(1);
     if (!known.has(id)) continue;
-    parent.append(text.slice(last, m.index));
+    parent.append(clean(text.slice(last, m.index)));
     parent.append(h("span", { class: id === state.me.id ? "mention me" : "mention", text: m[0] }));
     last = m.index + m[0].length;
   }
-  parent.append(text.slice(last));
+  parent.append(clean(text.slice(last)));
 }
 
 function authorLine(m) {
@@ -153,21 +183,24 @@ function renderRail() {
     return h("li", {}, h("button", {
       type: "button",
       class: c.unread > 0 ? "chan has" : "chan",
+      "data-key": `chan:${c.id}`,
       "data-channel": c.id,
       "aria-current": c.id === state.open ? "true" : false,
     }, h("span", { class: "glyph", "aria-hidden": "true", text: c.dm ? "@" : "#" }),
     h("span", { class: "name", text: c.name }), badge));
   });
-  $("channels").replaceChildren(...rows(state.channels.filter((c) => !c.dm)));
-  $("directs").replaceChildren(...rows(state.channels.filter((c) => c.dm)));
+  keepFocus($("rail"), () => {
+    $("channels").replaceChildren(...rows(state.channels.filter((c) => !c.dm)));
+    $("directs").replaceChildren(...rows(state.channels.filter((c) => c.dm)));
+  });
 }
 
 function renderHead() {
   const c = openChannel();
-  $("ctitle").textContent = c ? `${c.dm ? "@" : "#"} ${c.name}` : "";
-  $("ctopic").textContent = c ? c.topic : "";
+  put($("ctitle"), c ? `${c.dm ? "@" : "#"} ${c.name}` : "");
+  put($("ctopic"), c ? c.topic : "");
   $("text").disabled = !c;
-  $("text").setAttribute("aria-label", c ? `Message ${c.name}` : "Message");
+  $("text").setAttribute("aria-label", c ? clean(`Message ${c.name}`) : "Message");
 }
 
 function replyCount(number) {
@@ -177,7 +210,7 @@ function replyCount(number) {
 function renderMessages(stick) {
   const box = $("messages");
   const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  box.replaceChildren(...state.messages.map((m) => {
+  keepFocus(box, () => box.replaceChildren(...state.messages.map((m) => {
     const body = h("div", {});
     if (m.removed) body.append(h("span", { class: "removed", text: "removed" }));
     else {
@@ -188,18 +221,18 @@ function renderMessages(stick) {
     if (m.reference && !m.removed) body.append(h("span", { class: "ref", text: m.reference }));
     const acts = h("div", { class: "acts" });
     if (m.reply_to != null) {
-      acts.append(h("button", { type: "button", "data-thread": m.reply_to, text: `↳ #${m.reply_to}` }));
+      acts.append(h("button", { type: "button", "data-key": `up:${m.number}`, "data-thread": m.reply_to, text: `↳ #${m.reply_to}` }));
     }
     const n = replyCount(m.number);
     if (m.reply_to == null) {
-      acts.append(h("button", { type: "button", "data-thread": m.number, text: n > 0 ? `${n} ${n === 1 ? "reply" : "replies"}` : "reply" }));
+      acts.append(h("button", { type: "button", "data-key": `thread:${m.number}`, "data-thread": m.number, text: n > 0 ? `${n} ${n === 1 ? "reply" : "replies"}` : "reply" }));
     }
-    if (!m.removed) acts.append(h("button", { type: "button", "data-pin": m.number, text: "pin" }));
+    if (!m.removed) acts.append(h("button", { type: "button", "data-key": `pin:${m.number}`, "data-pin": m.number, text: "pin" }));
     body.append(acts);
     const toMe = !m.removed && (m.mentions || []).includes(state.me.id);
     return h("div", { class: toMe ? "msg to-me" : "msg", "data-number": m.number },
       h("span", { class: "time", text: fmtTime(m.at_ms) }), authorLine(m), body);
-  }));
+  })));
   if (stick || nearEnd) box.scrollTop = box.scrollHeight;
 }
 
@@ -222,7 +255,7 @@ function renderThread() {
         agent ? ` · ${m.person}` : "", ` ${fmtTime(m.at_ms)}`),
       text);
   }));
-  $("replying-to").textContent = `reply to #${root.number}`;
+  put($("replying-to"), `reply to #${root.number}`);
   $("replying").hidden = false;
 }
 
@@ -231,9 +264,9 @@ function renderPins() {
     const m = /^\d+$/.test(ref) ? state.messages.find((x) => x.number === Number(ref)) : null;
     const label = m ? `#${m.number} ${m.author}: ${m.removed ? "removed" : m.text}` : ref;
     return h("li", { class: "pin" }, h("span", { class: "label", text: label }),
-      h("button", { type: "button", "data-unpin": ref, text: "unpin" }));
+      h("button", { type: "button", "data-key": `unpin:${ref}`, "data-unpin": ref, text: "unpin" }));
   });
-  $("pins").replaceChildren(...rows);
+  keepFocus($("pins"), () => $("pins").replaceChildren(...rows));
 }
 
 function setTab(tab) {
@@ -272,12 +305,27 @@ async function readFrom(name, after, signal) {
   }
 }
 
+// The highest number such that every message up to it, since load, is held.
+function held() {
+  let top = 0;
+  for (const m of state.messages) {
+    if (m.number !== top + 1) break;
+    top = m.number;
+  }
+  return top;
+}
+
+function atEnd() {
+  const box = $("messages");
+  return box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+}
+
 async function markSeen(signal) {
   const c = openChannel();
-  const last = state.messages.length ? state.messages[state.messages.length - 1].number : 0;
-  if (!c || last === 0 || (state.seenTo.get(c.id) || 0) >= last || !messagesShown()) return;
-  state.seenTo.set(c.id, last);
-  await call("channel.seen", { channel: c.name, number: last }, signal);
+  const last = held();
+  if (!c || last === 0 || (state.seenTo.get(c.id) || 0) >= last || !messagesShown() || !atEnd()) return;
+  const r = await call("channel.seen", { channel: target(c), number: last }, signal);
+  if (!refusalOf(r)) state.seenTo.set(c.id, last);
   await loadChannels(signal);
 }
 
@@ -296,7 +344,7 @@ async function open(id) {
   setView("main");
   const c = openChannel();
   if (!c) return;
-  const got = await readFrom(c.name, 0);
+  const got = await readFrom(target(c), 0);
   if (state.open !== id) return;
   if (got.refusal) { showRefusal($("composer-refusal"), got.refusal); return; }
   state.messages = got.messages;
@@ -305,10 +353,10 @@ async function open(id) {
   await loadPins();
 }
 
-async function loadPins() {
+async function loadPins(signal) {
   const c = openChannel();
   if (!c) return;
-  const r = await call("channel.pins", { channel: c.name });
+  const r = await call("channel.pins", { channel: target(c) }, signal);
   if (state.open !== c.id) return;
   const refusal = refusalOf(r);
   if (refusal) { showRefusal($("pins-refusal"), refusal); return; }
@@ -319,8 +367,8 @@ async function loadPins() {
 
 function mergeMessages(got) {
   const have = new Set(state.messages.map((m) => m.number));
-  const fresh = got.filter((m) => !have.has(m.number));
-  if (fresh.length) state.messages.push(...fresh);
+  const fresh = got.filter((m, i) => !have.has(m.number) && got.findIndex((x) => x.number === m.number) === i);
+  if (fresh.length) state.messages = [...state.messages, ...fresh].sort((a, b) => a.number - b.number);
   return fresh.length > 0;
 }
 
@@ -328,14 +376,14 @@ async function refresh(signal) {
   await loadChannels(signal);
   const c = openChannel();
   if (!c) return;
-  const last = state.messages.length ? state.messages[state.messages.length - 1].number : 0;
-  const got = await readFrom(c.name, last, signal);
+  const got = await readFrom(target(c), held(), signal);
   if (got.refusal || state.open !== c.id) return;
   if (mergeMessages(got.messages)) {
     renderMessages(false);
     renderThread();
     renderPins();
   }
+  if (state.tab === "pins") await loadPins(signal);
   await markSeen(signal);
 }
 
@@ -366,6 +414,17 @@ function showSignedOut() {
   $("signin").hidden = false;
 }
 
+function clearDom() {
+  for (const id of ["channels", "directs", "messages", "thread", "pins"]) $(id).replaceChildren();
+  for (const id of ["ctitle", "ctopic", "who", "newchan-note", "member-note", "replying-to"]) $(id).textContent = "";
+  for (const id of ["composer-refusal", "pins-refusal", "newchan-refusal", "member-refusal"]) clearRefusal($(id));
+  $("replying").hidden = true;
+  $("text").value = "";
+  $("text").disabled = true;
+  $("newchan-form").reset();
+  $("member-form").reset();
+}
+
 function signedOut() {
   if (live) live.abort();
   live = null;
@@ -376,12 +435,15 @@ function signedOut() {
   state.thread = null;
   state.pins = [];
   state.seenTo.clear();
+  sending = false;
+  clearDom();
   showSignedOut();
 }
 
 async function start(me) {
+  if (live) live.abort();
   state.me = me;
-  $("who").textContent = `/ ${me.person}${me.id !== me.person ? ` · ${me.id}` : ""}`;
+  put($("who"), `/ ${me.person}${me.id !== me.person ? ` · ${me.id}` : ""}`);
   $("signin").hidden = true;
   $("app").hidden = false;
   setView("rail");
@@ -392,6 +454,8 @@ async function start(me) {
   renderPins();
   live = new AbortController();
   await loadChannels(live.signal);
+  renderRail();
+  renderHead();
   liveLoop(live.signal).catch(() => {});
 }
 
@@ -406,8 +470,12 @@ async function boot() {
 $("signin").addEventListener("submit", async (e) => {
   e.preventDefault();
   const field = $("token");
+  const button = $("signin").querySelector("button");
+  if (button.disabled) return;
+  button.disabled = true;
   const res = await transport("POST", "/api/signin", { token: field.value }).catch(() => ({ code: 0 }));
   field.value = "";
+  button.disabled = false;
   if (res.code === 204 || res.code === 200) {
     clearRefusal($("signin-refusal"));
     await boot();
@@ -450,9 +518,13 @@ async function pin(reference) {
   const c = openChannel();
   if (!c) return;
   setTab("pins");
-  const r = await call("channel.pin", { channel: c.name, reference: String(reference) });
+  const r = await call("channel.pin", { channel: target(c), reference: String(reference) });
   const refusal = refusalOf(r);
-  if (refusal) { showRefusal($("pins-refusal"), refusal); return; }
+  if (refusal) {
+    showRefusal($("pins-refusal"), refusal);
+    if (!WIDE.matches) setView("side");
+    return;
+  }
   await loadPins();
 }
 
@@ -460,11 +532,13 @@ $("pins").addEventListener("click", guard(async (e) => {
   const b = e.target.closest("[data-unpin]");
   const c = openChannel();
   if (!b || !c) return;
-  const r = await call("channel.unpin", { channel: c.name, reference: b.dataset.unpin });
+  const r = await call("channel.unpin", { channel: target(c), reference: b.dataset.unpin });
   const refusal = refusalOf(r);
   if (refusal) { showRefusal($("pins-refusal"), refusal); return; }
   await loadPins();
 }));
+
+$("messages").addEventListener("scroll", guard(() => markSeen()));
 
 $("replying-cancel").addEventListener("click", () => {
   state.thread = null;
@@ -476,19 +550,26 @@ async function send() {
   const c = openChannel();
   const box = $("text");
   const text = box.value.trim();
-  if (!c || !text) return;
-  const args = { channel: c.name, text };
-  if (state.thread != null) args.reply = state.thread;
-  const r = await call("channel.post", args);
-  const refusal = refusalOf(r);
-  if (refusal) { showRefusal($("composer-refusal"), refusal); return; }
-  clearRefusal($("composer-refusal"));
-  box.value = "";
-  if (state.open === c.id) {
+  if (sending || !c || !text) return;
+  sending = true;
+  try {
+    const before = held();
+    const args = { channel: target(c), text };
+    if (state.thread != null) args.reply = state.thread;
+    const r = await call("channel.post", args);
+    const refusal = refusalOf(r);
+    if (refusal) { showRefusal($("composer-refusal"), refusal); return; }
+    clearRefusal($("composer-refusal"));
+    box.value = "";
+    if (state.open !== c.id) return;
+    const got = await readFrom(target(c), before);
+    mergeMessages(got.messages || []);
     mergeMessages([r.data]);
     renderMessages(true);
     renderThread();
     await markSeen();
+  } finally {
+    sending = false;
   }
 }
 
@@ -515,7 +596,7 @@ $("newchan-form").addEventListener("submit", guard(async (e) => {
   $("newchan-note").textContent = "";
   if (refusal) { showRefusal($("newchan-refusal"), refusal); return; }
   clearRefusal($("newchan-refusal"));
-  $("newchan-note").textContent = r.message || "";
+  put($("newchan-note"), r.message || "");
   $("newchan-name").value = "";
   $("newchan-topic").value = "";
   await loadChannels();
@@ -526,7 +607,7 @@ $("member-form").addEventListener("submit", guard(async (e) => {
   const c = openChannel();
   const member = $("member-id").value.trim();
   if (!c || !member) return;
-  const args = { channel: c.name, member };
+  const args = { channel: target(c), member };
   const person = $("member-person").value.trim();
   if (person) args.person = person;
   if ($("member-agent").checked) args.agent = true;
@@ -536,7 +617,7 @@ $("member-form").addEventListener("submit", guard(async (e) => {
   $("member-note").textContent = "";
   if (refusal) { showRefusal($("member-refusal"), refusal); return; }
   clearRefusal($("member-refusal"));
-  $("member-note").textContent = r.message || "";
+  put($("member-note"), r.message || "");
   $("member-id").value = "";
   $("member-person").value = "";
   $("member-agent").checked = false;

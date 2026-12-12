@@ -30,6 +30,11 @@ number. `status` is `ok`, `error` or `usage`. `data` is what the command's
 `{refusal: {what, why, fix}}`. `fix` is a string or the one-key object a
 refusal serialises (`{run: "..."}`); the page prints its value.
 
+In `arguments`, ints are JSON numbers and bool flags are `true`.
+
+The server serves `app.js` with a JavaScript MIME type, as a module script
+needs, and never serves `dev/`.
+
 `app.js` sends every command through `call(tool, args)`, and every request
 through `transport`. They are the only seams; `?mock` swaps `transport` for
 `dev/mock.js`.
@@ -45,7 +50,8 @@ through `transport`. They are the only seams; `?mock` swaps `transport` for
 - A refusal prints `what`, `why`, `fix` beside what caused it: the composer,
   the pins tab, the new-channel form, the member form.
 - A reply is posted when a thread is open; a reply's thread is its root.
-- A DM is addressed by the name `channel.list` gives it.
+- A DM is addressed as `id:<ChannelInfo.id>` in every `channel` argument; a
+  named channel by its name. A DM's display name is never sent as a channel.
 
 ## Rules
 

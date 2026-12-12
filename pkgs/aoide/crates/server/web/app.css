@@ -23,7 +23,6 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 14px/1.45 var(--mono);
-  overflow-x: hidden;
 }
 
 button, input, textarea { font: inherit; color: inherit; }
@@ -75,6 +74,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .app { height: 100dvh; display: flex; flex-direction: column; }
 .top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
@@ -94,7 +94,7 @@ ul { margin: 0; padding: 0; list-style: none; }
   font-size: 13px;
 }
 #signout { margin-left: auto; }
-.views { display: none; gap: 4px; }
+.views { display: none; flex-wrap: wrap; gap: 4px; }
 
 .body {
   flex: 1;
@@ -173,7 +173,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .refusal .what { font-weight: 700; }
 .refusal .why, .refusal .fix { color: var(--muted); }
 
-.tabs { display: flex; gap: 4px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pin { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .pin .label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
