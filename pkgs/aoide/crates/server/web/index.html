@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aoide</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<form id="signin" class="signin" autocomplete="off">
+  <label class="sr" for="token">Token</label>
+  <input id="token" name="token" type="password" required autocomplete="off" spellcheck="false" placeholder="token">
+  <button type="submit">Sign in</button>
+  <div id="signin-refusal" class="refusal" role="alert" hidden></div>
+</form>
+
+<div id="app" class="app" data-view="rail" hidden>
+  <header class="top">
+    <div class="brand"><span class="mark" aria-hidden="true">A</span><span>aoide</span><span class="muted" id="who"></span></div>
+    <div class="views" role="group" aria-label="View">
+      <button type="button" data-view="rail" aria-pressed="true">Channels</button>
+      <button type="button" data-view="main" aria-pressed="false">Messages</button>
+      <button type="button" data-view="side" aria-pressed="false">Pane</button>
+    </div>
+    <button type="button" id="signout">Sign out</button>
+  </header>
+
+  <div class="body">
+    <nav id="rail" class="rail" aria-label="Channels">
+      <section aria-labelledby="h-channels">
+        <h2 id="h-channels">Channels</h2>
+        <ul id="channels" class="list"></ul>
+      </section>
+      <section aria-labelledby="h-direct">
+        <h2 id="h-direct">Direct</h2>
+        <ul id="directs" class="list"></ul>
+      </section>
+      <details class="newchan">
+        <summary>New channel</summary>
+        <form id="newchan-form" autocomplete="off">
+          <label class="sr" for="newchan-name">Channel name</label>
+          <input id="newchan-name" name="name" required placeholder="name" spellcheck="false">
+          <label class="sr" for="newchan-topic">Topic</label>
+          <input id="newchan-topic" name="topic" placeholder="topic">
+          <button type="submit">Create</button>
+          <div id="newchan-note" class="note" role="status"></div>
+          <div id="newchan-refusal" class="refusal" role="alert" hidden></div>
+        </form>
+      </details>
+    </nav>
+
+    <main id="main" class="main">
+      <div class="chead">
+        <h1 id="ctitle"></h1>
+        <span id="ctopic" class="muted"></span>
+      </div>
+      <div id="messages" class="messages" role="region" aria-label="Messages" tabindex="0"></div>
+      <form id="composer" class="composer" autocomplete="off">
+        <div id="replying" class="replying" hidden>
+          <span id="replying-to"></span>
+          <button type="button" id="replying-cancel">Cancel</button>
+        </div>
+        <div id="composer-refusal" class="refusal" role="alert" hidden></div>
+        <label class="sr" for="text">Message</label>
+        <textarea id="text" rows="2" placeholder="message" disabled></textarea>
+        <div class="hint">enter sends, shift+enter adds a line</div>
+      </form>
+    </main>
+
+    <aside id="side" class="side" aria-label="Thread, pins and members">
+      <div class="tabs" role="group" aria-label="Pane">
+        <button type="button" data-tab="thread" aria-pressed="true">Thread</button>
+        <button type="button" data-tab="pins" aria-pressed="false">Pins</button>
+        <button type="button" data-tab="members" aria-pressed="false">Members</button>
+      </div>
+
+      <section id="tab-thread" class="panel" aria-label="Thread">
+        <div id="thread"></div>
+      </section>
+
+      <section id="tab-pins" class="panel" aria-label="Pins" hidden>
+        <ul id="pins" class="list"></ul>
+        <div id="pins-refusal" class="refusal" role="alert" hidden></div>
+      </section>
+
+      <section id="tab-members" class="panel" aria-label="Members" hidden>
+        <form id="member-form" autocomplete="off">
+          <label class="sr" for="member-id">Member id</label>
+          <input id="member-id" name="member" required placeholder="id" spellcheck="false">
+          <label class="sr" for="member-person">Person</label>
+          <input id="member-person" name="person" placeholder="person" spellcheck="false">
+          <label class="check"><input type="checkbox" id="member-agent"> agent</label>
+          <label class="check"><input type="checkbox" id="member-readonly"> read-only</label>
+          <button type="submit">Add</button>
+          <div id="member-note" class="note" role="status"></div>
+          <div id="member-refusal" class="refusal" role="alert" hidden></div>
+        </form>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
