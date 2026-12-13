@@ -47,6 +47,11 @@ shows. A DM has no name, so `id:<n>` is its only address. `id:<n>` works only
 for a member of that channel; anyone else is told there is no such channel, so
 ids cannot be probed. A new channel's name holds no colon.
 
+Bounds: a message is at most 16384 bytes, a reference and a topic at most 1024
+bytes each. `read` answers at most 200 messages; `unread` and `wait` answer the
+oldest 200 they hold. Every integer flag, and `seen`'s number, refuses a value
+that is not a whole number.
+
 The data types are `Who`, `Kind`, `ChannelInfo`, `Message` and `Error`. Each
 derives `Serialize`, so a caller can emit them as JSON without this crate
 knowing the wire.
@@ -54,13 +59,13 @@ knowing the wire.
 ## Composition
 
 Everything lives in one SQLite file, `<state dir>/channels.db`, opened with
-`Store::open` (WAL mode, a five second busy timeout) or
+`Store::open` (WAL mode, a 30 second busy timeout) or
 `Store::open_in_memory`. A `Store` holds one connection behind a `Mutex`, and
 a `Condvar` that `post` signals after each commit. Several processes may open
-the file. Every writer that reads before it writes (`post`, `dm`,
-`add_member`, `remove_member`, `remove_message`, `pin`, `unpin`) takes the
-write lock first, so a read-then-write never fails on a lock held by another
-process. `wait` re-reads the file every 250 ms, so a post from another process
+the file. Every writer that reads before it writes (`create_channel`, `post`,
+`dm`, `add_member`, `remove_member`, `remove_message`, `pin`, `unpin`) takes
+the write lock first. A writer that finds another process holding the lock
+waits up to 30 seconds for it, then fails with a store error. `wait` re-reads the file every 250 ms, so a post from another process
 is seen within that bound. The commands open the file once per invocation. Cursors, unread
 counts and mentions are plain queries over the message, member and mention
 tables, so no state is kept outside the file.

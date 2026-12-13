@@ -139,3 +139,17 @@ fn a_follow_on_one_handle_sees_a_post_made_on_another_within_a_second() {
     assert_eq!(next, 1);
     assert!(took < Duration::from_secs(1), "seen within a second, took {took:?}");
 }
+
+#[test]
+fn eight_opens_of_one_fresh_file_at_once_all_return_ok() {
+    let path = temp_db("open");
+    let workers: Vec<_> = (0..8)
+        .map(|_| {
+            let path = path.clone();
+            thread::spawn(move || Store::open(&path).map(|_| ()).map_err(|e| e.to_string()))
+        })
+        .collect();
+    for w in workers {
+        w.join().unwrap().expect("every open returns Ok");
+    }
+}

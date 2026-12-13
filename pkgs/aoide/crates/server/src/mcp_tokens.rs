@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use aoide_protocol::caller::{Level, NetCaller, NetKind};
 use aoide_protocol::output::{Fix, Kind, Outcome};
+use aoide_protocol::untrusted::visible;
 use aoide_protocol::Invocation;
 use aoide_storage::node_store::token_bytes_eq;
 use aoide_storage::seal::{hex_encode, sha256};
@@ -91,11 +92,26 @@ pub fn hash_of(token: &str) -> String {
     hex_encode(&sha256(token.as_bytes()))
 }
 
+/// Why `mint` wrote nothing.
+#[derive(Debug)]
+pub enum MintError {
+    /// An agent's id is a person's id or a person token's id.
+    PersonId,
+    Io(io::Error),
+}
+
+impl From<io::Error> for MintError {
+    fn from(e: io::Error) -> Self {
+        MintError::Io(e)
+    }
+}
+
 /// Mint a token for `id`, replacing any token it already holds. `person` makes
 /// an agent token acting for that person with `grant`; `None` makes the
 /// person's own token, which holds no grant. Keeps the person records as they
-/// are. Returns the token text: the only time it exists in the clear.
-pub fn mint(path: &Path, id: &str, person: Option<&str>, grant: Level, now_ms: i64) -> io::Result<String> {
+/// are. An agent's id may not be a person's id or a person token's id. Returns
+/// the token text: the only time it exists in the clear.
+pub fn mint(path: &Path, id: &str, person: Option<&str>, grant: Level, now_ms: i64) -> Result<String, MintError> {
     let mut raw = [0u8; 32];
     aoide_protocol::host_random::fill(&mut raw)?;
     let token = hex_encode(&raw);
@@ -104,6 +120,9 @@ pub fn mint(path: &Path, id: &str, person: Option<&str>, grant: Level, now_ms: i
         None => ("person", id, Level::floor()),
     };
     let mut file = load(path)?;
+    if kind == "agent" && person_id_taken(&file, id) {
+        return Err(MintError::PersonId);
+    }
     file.tokens.retain(|t| t.id != id);
     file.tokens.push(Token {
         id: id.to_string(),
@@ -115,6 +134,11 @@ pub fn mint(path: &Path, id: &str, person: Option<&str>, grant: Level, now_ms: i
     });
     save(path, &file)?;
     Ok(token)
+}
+
+/// Whether `id` is a person's record or a person's own token.
+fn person_id_taken(file: &File, id: &str) -> bool {
+    file.people.iter().any(|p| p.id == id) || file.tokens.iter().any(|t| t.kind == "person" && t.id == id)
 }
 
 /// Drop the token `id` holds. `false` when it held none. Keeps the person records.
@@ -312,7 +336,14 @@ fn add_in(path: &Path, inv: &Invocation, seen: Caller) -> Outcome {
             Outcome::ok(&cmd, message)
                 .with_data(json!({ "id": id, "person": person, "kind": kind, "token": token, "grant": grant.as_str() }))
         }
-        Err(e) => io_refusal(&cmd, "could not mint the token", &e),
+        Err(MintError::PersonId) => Outcome::refuse(
+            &cmd,
+            Kind::Usage,
+            format!("`{}` is a person's id, so it cannot name an agent's token.", visible(id)),
+            "an agent's token id cannot be a person's id or a person's token id",
+            Fix::None("pick an agent id that no person holds"),
+        ),
+        Err(MintError::Io(e)) => io_refusal(&cmd, "could not mint the token", &e),
     }
 }
 
@@ -520,6 +551,18 @@ mod tests {
         assert!(resolve_held(&p, "claude-8", &hash).unwrap().is_none(), "an id alone of another token");
         mint(&p, "claude-7", Some("ana"), Level::Member, 2).unwrap();
         assert!(resolve_held(&p, "claude-7", &hash).unwrap().is_none(), "a re-minted token ends the old hold");
+    }
+
+    #[test]
+    fn an_agent_token_id_cannot_be_a_person_or_a_person_token_id() {
+        let p = tmp("person-id");
+        set_person(&p, "ana", Level::Admin, Level::Member).unwrap();
+        mint(&p, "cy", None, Level::floor(), 1).unwrap();
+        let before = std::fs::read(&p).unwrap();
+        assert!(matches!(mint(&p, "ana", Some("bo"), Level::Member, 2), Err(MintError::PersonId)));
+        assert!(matches!(mint(&p, "cy", Some("bo"), Level::Member, 2), Err(MintError::PersonId)));
+        assert_eq!(std::fs::read(&p).unwrap(), before, "a refused mint writes nothing");
+        assert!(mint(&p, "claude-9", Some("ana"), Level::Member, 3).is_ok(), "a fresh id still mints");
     }
 
     #[test]

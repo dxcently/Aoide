@@ -294,13 +294,14 @@ fn refuse_error(inv: &Invocation, names: &[String], channel: Option<&str>, e: &E
             "the text is blank once spaces are trimmed",
             Fix::None("type a message with text in it"),
         ),
-        Error::TooLong => Outcome::refuse(
-            cmd,
-            RefusalKind::Usage,
-            e.to_string(),
-            "the text is longer than one message can hold",
-            Fix::None("split the text across two messages"),
-        ),
+        Error::TooLong { what, .. } => {
+            let (why, fix) = match *what {
+                "message" => ("the text is longer than one message can hold", "split the text across two messages"),
+                "reference" => ("the reference is longer than the store keeps", "attach a shorter reference"),
+                _ => ("the topic is longer than the store keeps", "give the channel a shorter topic"),
+            };
+            Outcome::refuse(cmd, RefusalKind::Usage, e.to_string(), why, Fix::None(fix))
+        }
         Error::BadName => Outcome::refuse(
             cmd,
             RefusalKind::Usage,
@@ -385,29 +386,34 @@ fn refuse_error(inv: &Invocation, names: &[String], channel: Option<&str>, e: &E
                 Fix::None("try again; if it persists, check the state directory"),
             );
             let refusal = out.data.as_ref().map(|d| d["refusal"].clone()).unwrap_or(Value::Null);
+            // A net caller is an agent on the HTTP door; the raw store text stays local.
+            if aoide_protocol::caller::net_caller().is_some() {
+                return out.with_data(json!({ "refusal": refusal }));
+            }
             out.with_data(json!({ "refusal": refusal, "detail": detail }))
         }
     }
-}
-
-fn int(inv: &Invocation, name: &str) -> Option<i64> {
-    inv.flags.get(name).and_then(|v| v.parse().ok())
 }
 
 /// An int flag: absent is `Ok(None)`; present and not an integer is a taught usage refusal.
 fn int_flag(inv: &Invocation, name: &str) -> Result<Option<i64>, Outcome> {
     match inv.flags.get(name) {
         None => Ok(None),
-        Some(value) => value.parse::<i64>().map(Some).map_err(|_| {
-            Outcome::refuse(
-                inv.dotted(),
-                RefusalKind::Usage,
-                format!("`--{name}` takes a whole number, not `{}`.", visible(value)),
-                "the flag is a position or a count",
-                Fix::None("give the flag a whole number"),
-            )
-        }),
+        Some(value) => whole(inv, &format!("`--{name}`"), value, "give the flag a whole number").map(Some),
     }
+}
+
+/// `value` as a whole number, or the taught usage refusal for it; `what` names it in the message.
+fn whole(inv: &Invocation, what: &str, value: &str, fix: &'static str) -> Result<i64, Outcome> {
+    value.parse::<i64>().map_err(|_| {
+        Outcome::refuse(
+            inv.dotted(),
+            RefusalKind::Usage,
+            format!("{what} takes a whole number, not `{}`.", visible(value)),
+            "a position or a count is a whole number",
+            Fix::None(fix),
+        )
+    })
 }
 
 /// `n` of an `id:<n>` address, when the rest is one or more ASCII digits; any
@@ -490,12 +496,16 @@ fn handle_post(inv: &Invocation) -> Outcome {
 }
 
 fn post(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
+    let reply = match int_flag(inv, "reply") {
+        Ok(reply) => reply,
+        Err(refusal) => return refusal,
+    };
     let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
     let reference = inv.flags.get("ref").map(String::as_str);
-    match store.post(id, &who.id, &inv.args[1], int(inv, "reply"), reference) {
+    match store.post(id, &who.id, &inv.args[1], reply, reference) {
         Ok(msg) => Outcome::ok(inv.dotted(), format!("posted #{} to {}", msg.number, visible(&name)))
             .with_data(json!(msg)),
         Err(e) => fail(store, who, inv, e),
@@ -507,18 +517,25 @@ fn handle_read(inv: &Invocation) -> Outcome {
 }
 
 fn read(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
+    let after = match int_flag(inv, "after") {
+        Ok(after) => after,
+        Err(refusal) => return refusal,
+    };
+    let limit = match int_flag(inv, "limit") {
+        Ok(limit) => limit.unwrap_or(50).max(0) as usize,
+        Err(refusal) => return refusal,
+    };
     let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
-    let after = match int(inv, "after") {
+    let after = match after {
         Some(n) => n,
         None => match store.cursor(id, &who.id) {
             Ok(n) => n,
             Err(e) => return fail(store, who, inv, e),
         },
     };
-    let limit = int(inv, "limit").unwrap_or(50).max(0) as usize;
     match store.read(id, &who.id, after, limit) {
         Ok(msgs) => messages(inv, msgs, &format!("from {} after #{after}", visible(&name))),
         Err(e) => fail(store, who, inv, e),
@@ -541,11 +558,14 @@ fn handle_seen(inv: &Invocation) -> Outcome {
 }
 
 fn seen(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
+    let upto = match whole(inv, "`number`", &inv.args[1], "give the number as a whole number") {
+        Ok(upto) => upto,
+        Err(refusal) => return refusal,
+    };
     let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
-    let upto: i64 = inv.args[1].parse().unwrap_or(0);
     match store.seen(id, &who.id, upto) {
         Ok(()) => Outcome::ok(inv.dotted(), format!("marked {} read up to #{upto}", visible(&name))),
         Err(e) => fail(store, who, inv, e),
@@ -557,7 +577,10 @@ fn handle_wait(inv: &Invocation) -> Outcome {
 }
 
 fn wait(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let secs = int(inv, "timeout").unwrap_or(60).clamp(0, 300) as u64;
+    let secs = match int_flag(inv, "timeout") {
+        Ok(secs) => secs.unwrap_or(60).clamp(0, 300) as u64,
+        Err(refusal) => return refusal,
+    };
     let after = match int_flag(inv, "after") {
         Ok(after) => after,
         Err(refusal) => return refusal,
@@ -1260,5 +1283,67 @@ mod tests {
         let out = list(&who("bo"), &s, &inv(&["channel", "list"], &[], &[]));
         out.outcome_ok();
         assert_eq!(out.data.as_ref().unwrap()["next"].as_i64(), Some(2));
+    }
+
+    #[test]
+    fn a_reply_that_is_not_a_whole_number_posts_nothing_and_refuses() {
+        let s = store();
+        with_general(&s);
+        let out = post(&who("bo"), &s, &inv(&["channel", "post"], &["general", "hi"], &[("reply", "abc")]));
+        assert_eq!(out.status, Status::Usage);
+        assert!(out.message_str().contains("`--reply` takes a whole number, not `abc`."), "{}", out.message_str());
+        assert!(s.read(1, "ana", 0, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn read_after_and_limit_that_are_not_whole_numbers_refuse() {
+        let s = store();
+        with_general(&s);
+        s.post(1, "ana", "hi", None, None).unwrap();
+        let after = read(&who("bo"), &s, &inv(&["channel", "read"], &["general"], &[("after", "abc")]));
+        assert_eq!(after.status, Status::Usage);
+        assert!(after.message_str().contains("`--after` takes a whole number, not `abc`."), "{}", after.message_str());
+        let limit = read(&who("bo"), &s, &inv(&["channel", "read"], &["general"], &[("limit", "2.5")]));
+        assert_eq!(limit.status, Status::Usage);
+        assert!(limit.message_str().contains("`--limit` takes a whole number, not `2.5`."), "{}", limit.message_str());
+    }
+
+    #[test]
+    fn seen_with_a_number_that_is_not_one_refuses_and_moves_no_cursor() {
+        let s = store();
+        with_general(&s);
+        s.post(1, "ana", "hi", None, None).unwrap();
+        let out = seen(&who("bo"), &s, &inv(&["channel", "seen"], &["general", "abc"], &[]));
+        assert_eq!(out.status, Status::Usage);
+        assert!(out.message_str().contains("`number` takes a whole number, not `abc`."), "{}", out.message_str());
+        assert_eq!(s.cursor(1, "bo").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_wait_timeout_that_is_not_a_number_refuses() {
+        let s = store();
+        with_general(&s);
+        let out = wait(&who("bo"), &s, &inv(&["channel", "wait"], &[], &[("timeout", "soon")]));
+        assert_eq!(out.status, Status::Usage);
+        assert!(out.message_str().contains("`--timeout` takes a whole number, not `soon`."), "{}", out.message_str());
+    }
+
+    #[test]
+    fn a_db_refusal_carries_its_raw_detail_only_outside_a_net_caller() {
+        use aoide_protocol::caller::{with_net_caller, Level, NetCaller, NetKind};
+        let at = inv(&["channel", "post"], &["general", "hi"], &[]);
+        let db = Error::Db("disk I/O error".into());
+        let net = NetCaller {
+            agent: "claude-7".into(),
+            person: "ana".into(),
+            kind: NetKind::Agent,
+            grant: Level::Admin,
+            ceiling: Level::Admin,
+            clearance: Level::Admin,
+        };
+        let under_net = with_net_caller(net, || refuse_error(&at, &[], Some("general"), &db));
+        assert!(under_net.data.as_ref().unwrap().get("detail").is_none(), "{:?}", under_net.data);
+        let local = refuse_error(&at, &[], Some("general"), &db);
+        assert_eq!(local.data.as_ref().unwrap()["detail"], "disk I/O error");
     }
 }

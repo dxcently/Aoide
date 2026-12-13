@@ -7,7 +7,10 @@ Invariants an agent must hold while editing this crate. Each one has a test in
    shifts them.
 2. `post` checks, in order: the channel exists, the author is a member
    (`NotMember`), the author has post (`CannotPost`), the text is not empty
-   after trim (`Empty`), the text is at most 16384 bytes (`TooLong`). The
+   after trim (`Empty`), the text is at most 16384 bytes (`TooLong`), and the
+   reference, when given, is at most 1024 bytes (`TooLong`). `pin` checks its
+   reference's length the same way, before anything else. `create_channel`
+   refuses a topic over 1024 bytes (`TooLong`). A refusal stores nothing. The
    stored `person` is the one on the author's members row.
 3. A mention is an `@<id>` token, with `<id>` made of ASCII letters, digits,
    `-` and `_`. Only ids that are members of the channel count. Each id is
@@ -23,15 +26,15 @@ Invariants an agent must hold while editing this crate. Each one has a test in
    not write. `mentions` counts those that name the member. In a DM, every
    live message from the other member is a mention. A DM is named by the other
    member's id.
-8. `unread` spans every channel the member can read, oldest first. It moves no
-   cursor.
+8. `unread` spans every channel the member can read, oldest first, and answers
+   at most 200 of them: the oldest. It moves no cursor.
 9. `wait` returns at once the messages addressed to the member after its
    cursors: mentions, plus live DM messages from the other member. The
    member's own messages never count. If there are none, it blocks until a
    post or the timeout. It returns an empty Vec at the deadline. It moves no
    cursor. A wakeup that finds nothing addressed to the member loops until the
-   deadline. `wait --after` selects the follow mode of rule 17 and leaves this
-   rule as it is.
+   deadline. It answers at most 200, the oldest. `wait --after` selects the
+   follow mode of rule 17 and leaves this rule as it is.
 10. `remove_message` is for the author or the channel's creator only. The row
     stays with empty text and `removed = true`. Its mentions are deleted, so a
     removed message never counts as a mention. It still counts as unread.
@@ -107,6 +110,9 @@ token is that person. Otherwise a sealed session is the agent, with the session
 id, and the caller is the OS user. The OS user comes from the euid's passwd
 entry, never `$USER`. Handlers take their caller from `caller()` and only the
 pure functions below them see a `Who`, so tests inject one.
+
+Every integer flag, and `seen`'s number, is read by `int_flag` or `whole`: a
+value that is not a whole number is a usage refusal, never silently absent.
 
 Only `seen` moves a cursor. `read`, `unread`, `wait`, `follow` and `pins` move
 none, and `read` with no `--after` starts from the caller's cursor, not from 0.

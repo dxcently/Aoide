@@ -14,13 +14,17 @@ pub mod commands;
 pub type Result<T> = std::result::Result<T, Error>;
 
 const MAX_TEXT_BYTES: usize = 16384;
+const MAX_REFERENCE_BYTES: usize = 1024;
+const MAX_TOPIC_BYTES: usize = 1024;
 const MAX_READ: usize = 200;
 const SEARCH_PAGE: usize = 50;
 /// Longest a `wait` sleeps before it re-reads the file. A post from another
 /// process never signals this handle's condvar, so the poll is what sees it.
 const POLL: Duration = Duration::from_millis(250);
-/// How long a statement waits for another process's write lock.
-const BUSY: Duration = Duration::from_secs(5);
+/// How long a statement waits for another process's write lock, and how long
+/// `Store::open` keeps retrying the WAL switch while the file is busy.
+const BUSY: Duration = Duration::from_secs(30);
+const BUSY_RETRY: Duration = Duration::from_millis(50);
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS channels (
@@ -75,7 +79,7 @@ impl Store {
     pub fn open(path: &Path) -> Result<Store> {
         let conn = Connection::open(path).map_err(db)?;
         conn.busy_timeout(BUSY).map_err(db)?;
-        conn.pragma_update(None, "journal_mode", "WAL").map_err(db)?;
+        wal_when_free(&conn)?;
         Store::init(conn)
     }
 
@@ -98,8 +102,11 @@ impl Store {
         if name.contains(':') {
             return Err(Error::BadName);
         }
+        if topic.len() > MAX_TOPIC_BYTES {
+            return Err(Error::TooLong { what: "topic", max: MAX_TOPIC_BYTES });
+        }
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         tx.execute(
             "INSERT INTO channels (name, topic, dm, creator) VALUES (?1, ?2, 0, ?3)",
             params![name, topic, by.id],
@@ -277,7 +284,10 @@ impl Store {
             return Err(Error::Empty);
         }
         if text.len() > MAX_TEXT_BYTES {
-            return Err(Error::TooLong);
+            return Err(Error::TooLong { what: "message", max: MAX_TEXT_BYTES });
+        }
+        if reference.is_some_and(|r| r.len() > MAX_REFERENCE_BYTES) {
+            return Err(Error::TooLong { what: "reference", max: MAX_REFERENCE_BYTES });
         }
         let root = match reply_to {
             None => None,
@@ -364,7 +374,7 @@ impl Store {
             "SELECT m.channel, m.number FROM messages m
              JOIN members mb ON mb.channel = m.channel AND mb.id = ?1 AND mb.read = 1
              WHERE m.number > mb.cursor AND m.author <> ?1
-             ORDER BY m.at_ms, m.channel, m.number",
+             ORDER BY m.at_ms, m.channel, m.number LIMIT 200",
             member,
         )?;
         keys.into_iter().map(|(c, n)| message_at(&conn, c, n)).collect()
@@ -466,7 +476,7 @@ impl Store {
                  WHERE m.number > mb.cursor AND m.author <> ?1 AND m.removed = 0
                    AND (c.dm = 1 OR EXISTS (SELECT 1 FROM mentions x
                         WHERE x.channel = m.channel AND x.number = m.number AND x.member = ?1))
-                 ORDER BY m.at_ms, m.channel, m.number",
+                 ORDER BY m.at_ms, m.channel, m.number LIMIT 200",
                 member,
             )?;
             if !keys.is_empty() {
@@ -514,6 +524,9 @@ impl Store {
     }
 
     pub fn pin(&self, channel: i64, actor: &str, reference: &str) -> Result<()> {
+        if reference.len() > MAX_REFERENCE_BYTES {
+            return Err(Error::TooLong { what: "reference", max: MAX_REFERENCE_BYTES });
+        }
         let mut conn = self.lock()?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         may_pin(&tx, channel, actor)?;
@@ -665,7 +678,7 @@ pub enum Error {
     NoMember,
     NoMessage,
     Empty,
-    TooLong,
+    TooLong { what: &'static str, max: usize },
     NameTaken,
     BadName,
     Db(String),
@@ -682,7 +695,7 @@ impl std::fmt::Display for Error {
             Error::NoMember => write!(f, "That member is in no channel you can post in."),
             Error::NoMessage => write!(f, "That message does not exist in this channel."),
             Error::Empty => write!(f, "A message cannot be empty."),
-            Error::TooLong => write!(f, "A message cannot be longer than 16384 bytes."),
+            Error::TooLong { what, max } => write!(f, "A {what} cannot be longer than {max} bytes."),
             Error::NameTaken => write!(f, "A channel with that name already exists."),
             Error::BadName => write!(f, "A channel name cannot hold a colon."),
             Error::Db(detail) => write!(f, "The database refused the operation: {detail}."),
@@ -694,6 +707,24 @@ impl std::error::Error for Error {}
 
 fn db(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
+}
+
+/// The WAL switch takes the write lock, so it can come back busy while another
+/// process holds the file. Retried until `BUSY` has passed; any other error is
+/// returned at once.
+fn wal_when_free(conn: &Connection) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        match conn.pragma_update(None, "journal_mode", "WAL") {
+            Ok(()) => return Ok(()),
+            Err(rusqlite::Error::SqliteFailure(f, _))
+                if f.code == rusqlite::ErrorCode::DatabaseBusy && started.elapsed() < BUSY =>
+            {
+                std::thread::sleep(BUSY_RETRY);
+            }
+            Err(e) => return Err(db(e)),
+        }
+    }
 }
 
 fn top_of(conn: &Connection) -> Result<i64> {

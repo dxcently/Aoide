@@ -77,7 +77,7 @@ fn r2_post_refuses_over_16384_bytes() {
     let s = store();
     let c = with_bo(&s);
     assert!(s.post(c, "bo", &"x".repeat(16384), None, None).is_ok());
-    assert_eq!(s.post(c, "bo", &"x".repeat(16385), None, None), Err(Error::TooLong));
+    assert_eq!(s.post(c, "bo", &"x".repeat(16385), None, None), Err(Error::TooLong { what: "message", max: 16384 }));
 }
 
 #[test]
@@ -415,7 +415,7 @@ fn every_error_displays_as_one_plain_sentence() {
         Error::NoMember,
         Error::NoMessage,
         Error::Empty,
-        Error::TooLong,
+        Error::TooLong { what: "message", max: 16384 },
         Error::NameTaken,
         Error::BadName,
         Error::Db("disk full".into()),
@@ -872,4 +872,37 @@ fn r17_top_is_zero_for_an_empty_store_and_the_last_position_after_posts() {
         s.post(c, "ana", text, None, None).unwrap();
     }
     assert_eq!(s.top().unwrap(), 3);
+}
+
+#[test]
+fn r18_a_reference_and_a_topic_hold_at_most_1024_bytes() {
+    let s = store();
+    let c = with_bo(&s);
+    let at = "r".repeat(1024);
+    let over = "r".repeat(1025);
+    let refused = Error::TooLong { what: "reference", max: 1024 };
+    assert!(s.post(c, "bo", "hi", None, Some(at.as_str())).is_ok());
+    assert_eq!(s.post(c, "bo", "hi", None, Some(over.as_str())), Err(refused.clone()));
+    assert_eq!(s.read(c, "bo", 0, 10).unwrap().len(), 1, "a refused post stores nothing");
+    assert!(s.pin(c, "bo", &at).is_ok());
+    assert_eq!(s.pin(c, "bo", &over), Err(refused));
+    assert_eq!(s.pins(c, "bo").unwrap(), vec![at]);
+    let topic = "t".repeat(1024);
+    assert!(s.create_channel(&who("ana"), "fits", &topic).is_ok());
+    let long = "t".repeat(1025);
+    assert_eq!(s.create_channel(&who("ana"), "long", &long), Err(Error::TooLong { what: "topic", max: 1024 }));
+    assert_eq!(s.channel_id("long"), Err(Error::NoChannel), "a refused create stores nothing");
+}
+
+#[test]
+fn r18_unread_and_wait_answer_at_most_200() {
+    let s = store();
+    let c = with_bo(&s);
+    for i in 0..201 {
+        s.post(c, "ana", &format!("@bo {i}"), None, None).unwrap();
+    }
+    assert_eq!(s.unread("bo").unwrap().len(), 200);
+    let addressed = s.wait("bo", Duration::ZERO).unwrap();
+    assert_eq!(addressed.len(), 200);
+    assert_eq!(addressed[0].text, "@bo 0", "the oldest come first");
 }

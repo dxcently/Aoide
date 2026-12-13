@@ -252,10 +252,11 @@ terminal's rights to its remote callers.
   stdio. Each server process holds at most `MAX_CONN` connections, and a
   waiting `channel.wait` holds one. One token holds at most 8 waiting
   `channel.wait` calls and 8 others, counted apart; a ninth of either kind is a
-  503 until one returns (`PER_CALLER`). A token's hash never
-  arrives from a request: the door reads only the bearer header. A request's whole read must finish within
-  15 s of accept (`READ_BUDGET`), and a reply must be written within 30 s
-  (`WRITE_TIMEOUT`). The audit line of a network call names the token's agent
+  503 until one returns (`PER_CALLER`). The count covers a call until its
+  reply is built; writing the reply is bounded only by the write timeout. A
+  token's hash never arrives from a request: the door reads only the bearer
+  header. A request's whole read must finish within 15 s of accept
+  (`READ_BUDGET`), and a reply must be written within 30 s (`WRITE_TIMEOUT`). The audit line of a network call names the token's agent
   and person (`[claude-7 for ana] ...`, or `[ana] ...` for a person's token).
   The same listener also serves the channel page (`web`).
 - `web` — the channel page's door, on the `mcp_http` listener: the page at `/`
@@ -272,8 +273,10 @@ terminal's rights to its remote callers.
   `aoide mcp person set`. An agent token holds a grant (`--grant`, read-only
   when absent). An agent's call acts at the lowest of its grant, its person's
   ceiling and its person's clearance. A person's own token acts at the
-  clearance alone, since the ceiling bounds agents only. Both are computed from
-  the file on every request. A level the file does not know fails the load, and
+  clearance alone, since the ceiling bounds agents only. An agent's token id
+  cannot be a person's id or a person token's id: `mint` refuses it with a usage
+  refusal and writes nothing. Both levels are computed from the file on every
+  request. A level the file does not know fails the load, and
   the door answers 401.
   `aoide mcp token add|list|remove` and `mcp person set` are Cli-only. `add`,
   `remove` and `person set` refuse

@@ -185,8 +185,9 @@ arguments into an invocation first.
 
 A command that opens `Door::Net` must not read `inv.door` through a wildcard or
 a `!= Door::Mcp` arm. Conduct's send, mail and session code treats every
-non-Mcp door as local, so each such arm names `Door::Net` beside `Door::Mcp`
-before any command that opens `Door::Net` can reach it.
+non-Mcp door as local. So before any conduct command opens `Door::Net`, every
+arm there that reads `!= Door::Mcp` or `== Door::Mcp` must name `Door::Net`
+beside `Door::Mcp`. Today no conduct command opens `Door::Net`.
 
 ## Listing layout
 
