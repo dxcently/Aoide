@@ -30,7 +30,8 @@ Invariants an agent must hold while editing this crate. Each one has a test in
    member's own messages never count. If there are none, it blocks until a
    post or the timeout. It returns an empty Vec at the deadline. It moves no
    cursor. A wakeup that finds nothing addressed to the member loops until the
-   deadline.
+   deadline. `wait --after` selects the follow mode of rule 17 and leaves this
+   rule as it is.
 10. `remove_message` is for the author or the channel's creator only. The row
     stays with empty text and `removed = true`. Its mentions are deleted, so a
     removed message never counts as a mention. It still counts as unread.
@@ -82,6 +83,18 @@ Invariants an agent must hold while editing this crate. Each one has a test in
     deleted while position is the rowid: a removal blanks the row (rule 10).
     Nothing runs `VACUUM`, which may renumber rowids of a table without an
     integer primary key.
+    - `follow` (`wait --after`) returns every message after a position `after`
+      in the channels the member can read, its own included, oldest first, at
+      most 200. A removed message is returned with its blanked text, as rule 10
+      keeps it. `next` is the position of the last message returned, or, when
+      nothing came back, the position the pass reached: the store's top, or
+      `after` when that is above the top. A negative `after` reads as 0.
+    - A pass takes the top, then reads only the messages at or below it. A pass
+      that returns nothing moves its floor to the top, so the next pass never
+      rescans what it ruled out. The floor never goes back, so no readable
+      message between `after` and `next` is skipped.
+    - `top` is the highest position: 0 for an empty store. `channel list`
+      carries it as `next`, the start of a follower.
 
 Dependencies: `rusqlite` and `serde` for the store; `aoide-protocol`,
 `aoide-storage` and `serde_json` for the `commands` module, which is the only
@@ -95,16 +108,17 @@ id, and the caller is the OS user. The OS user comes from the euid's passwd
 entry, never `$USER`. Handlers take their caller from `caller()` and only the
 pure functions below them see a `Who`, so tests inject one.
 
-Only `seen` moves a cursor. `read`, `unread`, `wait` and `pins` move none,
-and `read` with no `--after` starts from the caller's cursor, not from 0.
+Only `seen` moves a cursor. `read`, `unread`, `wait`, `follow` and `pins` move
+none, and `read` with no `--after` starts from the caller's cursor, not from 0.
+A follower's position is its own: the store keeps none.
 
 The doors table in the `commands` module is the authority for who may call
 what. A command is open to stdio (Mcp) and to the net door (Net) only where its
 `doors` say so, and its `level` is the lowest level a net caller needs. Create,
 add and unpin are admin and closed to stdio.
 
-`wait` sleeps at most 250 ms per slice and re-reads the file, so a post from
-another process ends the wait within that bound.
+`wait` and `follow` sleep at most 250 ms per slice and re-read the file, so a
+post from another process ends the wait within that bound.
 
 Extension points: a new operation is a method on `Store` plus a rule here and
 a test in `tests/rules.rs`. A change to the schema in `SCHEMA` needs a note in

@@ -739,3 +739,137 @@ fn r16_a_page_of_exactly_fifty_has_no_next() {
     assert_eq!(page.len(), 50);
     assert_eq!(next, None);
 }
+
+// Rule 17: a position is a message's rowid. `follow` returns every readable message after a
+// position, oldest first, at most 200, with the position to pass as the next `after`.
+
+fn private(s: &Store) -> i64 {
+    s.create_channel(&who("ana"), "private", "").unwrap()
+}
+
+fn texts(msgs: &[Message]) -> Vec<&str> {
+    msgs.iter().map(|m| m.text.as_str()).collect()
+}
+
+#[test]
+fn r17_follow_returns_at_once_what_is_after_the_position_oldest_first() {
+    let s = store();
+    let c = with_bo(&s);
+    for text in ["one", "two", "three"] {
+        s.post(c, "ana", text, None, None).unwrap();
+    }
+    let start = Instant::now();
+    let (got, next) = s.follow("bo", 1, Duration::from_secs(1)).unwrap();
+    assert!(start.elapsed() < Duration::from_millis(500), "{:?}", start.elapsed());
+    assert_eq!(texts(&got), vec!["two", "three"]);
+    assert_eq!(next, 3);
+}
+
+#[test]
+fn r17_follow_includes_the_callers_own_post() {
+    let s = store();
+    let c = with_bo(&s);
+    s.post(c, "bo", "mine", None, None).unwrap();
+    let (got, next) = s.follow("bo", 0, Duration::ZERO).unwrap();
+    assert_eq!(texts(&got), vec!["mine"]);
+    assert_eq!(got[0].author, "bo");
+    assert_eq!(next, 1);
+}
+
+#[test]
+fn r17_follow_never_returns_an_unreadable_channels_post() {
+    let s = store();
+    let c = with_bo(&s);
+    let p = private(&s);
+    s.post(p, "ana", "secret one", None, None).unwrap();
+    s.post(c, "ana", "visible", None, None).unwrap();
+    s.post(p, "ana", "secret two", None, None).unwrap();
+    let (got, next) = s.follow("bo", 0, Duration::ZERO).unwrap();
+    assert_eq!(texts(&got), vec!["visible"]);
+    assert_eq!(next, 2, "the last readable message, not the store's top");
+}
+
+#[test]
+fn r17_follow_times_out_empty_with_next_at_the_top() {
+    let s = store();
+    with_bo(&s);
+    let p = private(&s);
+    s.post(p, "ana", "a", None, None).unwrap();
+    s.post(p, "ana", "b", None, None).unwrap();
+    let start = Instant::now();
+    let (got, next) = s.follow("bo", 0, Duration::from_millis(300)).unwrap();
+    let took = start.elapsed();
+    assert!(got.is_empty());
+    assert_eq!(next, 2);
+    assert_eq!(next, s.top().unwrap());
+    assert!(took >= Duration::from_millis(250) && took < Duration::from_secs(1), "{took:?}");
+}
+
+#[test]
+fn r17_a_readable_post_after_an_unreadable_run_is_still_delivered() {
+    let s = store();
+    let c = with_bo(&s);
+    let p = private(&s);
+    s.post(p, "ana", "a", None, None).unwrap();
+    s.post(p, "ana", "b", None, None).unwrap();
+    let (got, next) = s.follow("bo", 0, Duration::ZERO).unwrap();
+    assert!(got.is_empty());
+    assert_eq!(next, 2);
+    s.post(c, "ana", "later", None, None).unwrap();
+    let (got, next) = s.follow("bo", next, Duration::ZERO).unwrap();
+    assert_eq!(texts(&got), vec!["later"]);
+    assert_eq!(next, 3);
+    let (again, next) = s.follow("bo", next, Duration::ZERO).unwrap();
+    assert!(again.is_empty());
+    assert_eq!(next, 3, "delivered once");
+}
+
+#[test]
+fn r17_follow_caps_at_200_and_the_next_call_continues_without_a_gap() {
+    let s = store();
+    let c = with_bo(&s);
+    for i in 1..=250 {
+        s.post(c, "ana", &format!("m{i}"), None, None).unwrap();
+    }
+    let (first, next) = s.follow("bo", 0, Duration::ZERO).unwrap();
+    assert_eq!(first.len(), 200);
+    assert_eq!(next, 200);
+    let (second, next) = s.follow("bo", next, Duration::ZERO).unwrap();
+    assert_eq!(numbers(&second), (201..=250).collect::<Vec<_>>());
+    assert_eq!(next, 250);
+    let all: Vec<i64> = numbers(&first).into_iter().chain(numbers(&second)).collect();
+    assert_eq!(all, (1..=250).collect::<Vec<_>>());
+}
+
+#[test]
+fn r17_next_never_goes_back_for_a_position_above_the_top() {
+    let s = store();
+    let c = with_bo(&s);
+    s.post(c, "ana", "one", None, None).unwrap();
+    s.post(c, "ana", "two", None, None).unwrap();
+    let (got, next) = s.follow("bo", 10, Duration::ZERO).unwrap();
+    assert!(got.is_empty());
+    assert_eq!(next, 10);
+}
+
+#[test]
+fn r17_a_negative_after_reads_as_zero() {
+    let s = store();
+    let c = with_bo(&s);
+    s.post(c, "ana", "one", None, None).unwrap();
+    s.post(c, "ana", "two", None, None).unwrap();
+    let (got, next) = s.follow("bo", -5, Duration::ZERO).unwrap();
+    assert_eq!(texts(&got), vec!["one", "two"]);
+    assert_eq!(next, 2);
+}
+
+#[test]
+fn r17_top_is_zero_for_an_empty_store_and_the_last_position_after_posts() {
+    let s = store();
+    let c = with_bo(&s);
+    assert_eq!(s.top().unwrap(), 0);
+    for text in ["a", "b", "c"] {
+        s.post(c, "ana", text, None, None).unwrap();
+    }
+    assert_eq!(s.top().unwrap(), 3);
+}

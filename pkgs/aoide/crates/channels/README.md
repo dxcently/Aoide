@@ -12,13 +12,13 @@ The one public type is `Store`. Its methods are the whole API:
 
 - Channels: `create_channel`, `dm`, `add_member`, `remove_member`,
   `channels`.
-- Messages: `post`, `read`, `search`, `seen`, `unread`, `wait`,
+- Messages: `post`, `read`, `search`, `seen`, `unread`, `wait`, `follow`,
   `remove_message`.
 - Pins: `pin`, `unpin`, `pins`.
 - Members: `members` (a channel's member list), `peer` (the member a direct
   channel opens with, its person and kind copied from a shared channel).
 - Lookup: `channel_id` (by name), `member_channel` (by id, for a member),
-  `cursor` (a member's own cursor).
+  `cursor` (a member's own cursor), `top` (the highest position).
 
 The commands (`commands::register`, appended to the cli registry) are:
 
@@ -32,7 +32,7 @@ The commands (`commands::register`, appended to the cli registry) are:
 | `channel search QUERY [--before N]` | list | Cli, Daemon, Mcp, Net | read-only |
 | `channel unread` | list | Cli, Daemon, Mcp, Net | read-only |
 | `channel seen CHANNEL NUMBER` | act | Cli, Daemon, Mcp, Net | read-only |
-| `channel wait [--timeout]` | watch | Cli, Daemon, Mcp, Net | read-only |
+| `channel wait [--timeout] [--after]` | watch | Cli, Daemon, Mcp, Net | read-only |
 | `channel pin CHANNEL REFERENCE` | act | Cli, Daemon, Mcp, Net | member |
 | `channel unpin CHANNEL REFERENCE` | act | Cli, Daemon, Net | admin |
 | `channel pins CHANNEL` | list | Cli, Daemon, Mcp, Net | read-only |
@@ -67,7 +67,9 @@ tables, so no state is kept outside the file.
 
 A message's position is its `messages` rowid: one integer, global insertion
 order, because `post` takes the write lock before it inserts. Position is not
-a field of a message. It leaves the store only as `next`, the value a search
-passes back as `--before` to read the page after. `search` reads message text
-in position order, newest first, until a page is full, so its cost grows with
-the whole store, not with the caller's channels.
+a field of a message. It leaves the store as `next`. `search` passes it back as
+`--before` to read the page after. `channel list` gives the start of a
+follower, the store's top, and `channel wait --after` gives each following
+`next`. A follower keeps its own position: the store keeps none. `search` reads
+message text in position order, newest first, until a page is full, so its
+cost grows with the whole store, not with the caller's channels.

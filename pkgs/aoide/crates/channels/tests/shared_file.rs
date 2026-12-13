@@ -116,3 +116,26 @@ fn concurrent_posts_from_two_handles_number_without_a_gap_or_a_duplicate() {
     let numbers: Vec<i64> = first.read(c, "ana", 0, 200).unwrap().iter().map(|m| m.number).collect();
     assert_eq!(numbers, (1..=100).collect::<Vec<i64>>());
 }
+
+#[test]
+fn a_follow_on_one_handle_sees_a_post_made_on_another_within_a_second() {
+    let path = temp_db("follow");
+    let a = Store::open(&path).unwrap();
+    let b = Store::open(&path).unwrap();
+    let c = a.create_channel(&who("ana"), "general", "").unwrap();
+    a.add_member(c, "ana", &who("bo"), true, true).unwrap();
+    let before = a.top().unwrap();
+
+    let poster = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(100));
+        b.post(c, "ana", "hello from the other handle", None, None).unwrap();
+    });
+    let start = Instant::now();
+    let (got, next) = a.follow("bo", before, Duration::from_secs(5)).unwrap();
+    let took = start.elapsed();
+    poster.join().unwrap();
+
+    assert_eq!(got.len(), 1, "the other handle's post is readable by bo");
+    assert_eq!(next, 1);
+    assert!(took < Duration::from_secs(1), "seen within a second, took {took:?}");
+}

@@ -128,13 +128,16 @@ pub fn register(r: &mut Registry) {
     ));
     r.insert(cmd!(
         path: ["channel", "wait"],
-        summary: "Block until a message addresses you (a mention, or a DM) or the timeout passes. Returns what addressed you; moves no cursor.",
+        summary: "Block until a message addresses you (a mention, or a DM) or the timeout passes. Returns what addressed you; moves no cursor. With --after N it follows instead: every new message in the channels you can read after position N (the `next` of `channel list` or of the wait before).",
         args: [],
-        flags: [flag!("timeout", "int", "Seconds to wait. Default 60, at most 300.", value: "seconds", default: "60")],
+        flags: [
+            flag!("timeout", "int", "Seconds to wait. Default 60, at most 300.", value: "seconds", default: "60"),
+            flag!("after", "int", "Follow instead: return every message after this position in the channels you can read, and `next`.", value: "position"),
+        ],
         gated: false,
         implemented: true,
         handler: handle_wait,
-        examples: ["channel wait --timeout 120"],
+        examples: ["channel wait --timeout 120", "channel wait --after 4120 --timeout 30"],
         doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
         level: Level::ReadOnly,
         kind: "channel", verb: "watch",
@@ -437,11 +440,12 @@ fn handle_list(inv: &Invocation) -> Outcome {
 }
 
 fn list(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    match store.channels(&who.id) {
-        Ok(chans) => {
+    let found = store.top().and_then(|next| Ok((store.channels(&who.id)?, next)));
+    match found {
+        Ok((chans, next)) => {
             let n = chans.len();
             Outcome::ok(inv.dotted(), format!("{n} channel{} for {}", if n == 1 { "" } else { "s" }, visible(&who.id)))
-                .with_data(json!({ "channels": chans }))
+                .with_data(json!({ "channels": chans, "next": next }))
         }
         Err(e) => fail(store, who, inv, e),
     }
@@ -554,10 +558,27 @@ fn handle_wait(inv: &Invocation) -> Outcome {
 
 fn wait(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
     let secs = int(inv, "timeout").unwrap_or(60).clamp(0, 300) as u64;
-    match store.wait(&who.id, Duration::from_secs(secs)) {
-        Ok(msgs) if msgs.is_empty() => Outcome::ok(inv.dotted(), format!("nothing addressed to you within {secs} s"))
-            .with_data(json!({ "messages": msgs })),
-        Ok(msgs) => messages(inv, msgs, "addressed to you"),
+    let after = match int_flag(inv, "after") {
+        Ok(after) => after,
+        Err(refusal) => return refusal,
+    };
+    let Some(after) = after else {
+        return match store.wait(&who.id, Duration::from_secs(secs)) {
+            Ok(msgs) if msgs.is_empty() => Outcome::ok(inv.dotted(), format!("nothing addressed to you within {secs} s"))
+                .with_data(json!({ "messages": msgs })),
+            Ok(msgs) => messages(inv, msgs, "addressed to you"),
+            Err(e) => fail(store, who, inv, e),
+        };
+    };
+    match store.follow(&who.id, after, Duration::from_secs(secs)) {
+        Ok((msgs, next)) if msgs.is_empty() => Outcome::ok(inv.dotted(), format!("nothing new within {secs} s"))
+            .with_data(json!({ "messages": msgs, "next": next })),
+        Ok((msgs, next)) => {
+            let n = msgs.len();
+            let plural = if n == 1 { "" } else { "s" };
+            Outcome::ok(inv.dotted(), format!("{n} message{plural} after position {after}"))
+                .with_data(json!({ "messages": msgs, "next": next }))
+        }
         Err(e) => fail(store, who, inv, e),
     }
 }
@@ -1190,5 +1211,54 @@ mod tests {
         let out = add(&who("ana"), &s, &inv(&["channel", "add"], &[addr.as_str(), "cy"], &[]));
         assert_eq!(out.status_str(), "error");
         assert_eq!(s.members(d, "ana").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn wait_with_after_answers_messages_and_next() {
+        let s = store();
+        with_general(&s);
+        for text in ["one", "two", "three"] {
+            s.post(1, "ana", text, None, None).unwrap();
+        }
+        let out = wait(&who("bo"), &s, &inv(&["channel", "wait"], &[], &[("after", "1"), ("timeout", "0")]));
+        out.outcome_ok();
+        assert_eq!(out.data_len("messages"), 2);
+        assert_eq!(out.message_str(), "2 messages after position 1");
+        assert_eq!(out.data.as_ref().unwrap()["next"].as_i64(), Some(3));
+        let empty = wait(&who("bo"), &s, &inv(&["channel", "wait"], &[], &[("after", "3"), ("timeout", "0")]));
+        empty.outcome_ok();
+        assert_eq!(empty.message_str(), "nothing new within 0 s");
+        assert_eq!(empty.data.as_ref().unwrap()["next"].as_i64(), Some(3));
+    }
+
+    #[test]
+    fn wait_with_an_after_that_is_not_a_number_is_a_usage_refusal_and_never_the_other_mode() {
+        let s = store();
+        with_general(&s);
+        s.post(1, "ana", "@bo look", None, None).unwrap();
+        let out = wait(&who("bo"), &s, &inv(&["channel", "wait"], &[], &[("after", "12.5"), ("timeout", "0")]));
+        assert_eq!(out.status, Status::Usage);
+        assert!(out.data.as_ref().and_then(|d| d.get("messages")).is_none(), "{:?}", out.data);
+        assert!(out.message_str().contains("`--after` takes a whole number, not `12.5`."), "{}", out.message_str());
+    }
+
+    #[test]
+    fn wait_without_after_carries_no_next() {
+        let s = store();
+        with_general(&s);
+        let out = wait(&who("bo"), &s, &inv(&["channel", "wait"], &[], &[("timeout", "0")]));
+        out.outcome_ok();
+        assert!(out.data.as_ref().unwrap().get("next").is_none(), "{:?}", out.data);
+    }
+
+    #[test]
+    fn list_carries_next_at_the_top() {
+        let s = store();
+        with_general(&s);
+        s.post(1, "ana", "one", None, None).unwrap();
+        s.post(1, "ana", "two", None, None).unwrap();
+        let out = list(&who("bo"), &s, &inv(&["channel", "list"], &[], &[]));
+        out.outcome_ok();
+        assert_eq!(out.data.as_ref().unwrap()["next"].as_i64(), Some(2));
     }
 }

@@ -401,6 +401,59 @@ impl Store {
         Ok((msgs, next))
     }
 
+    /// The highest position in the store; 0 when it holds no message.
+    pub fn top(&self) -> Result<i64> {
+        let conn = self.lock()?;
+        top_of(&conn)
+    }
+
+    /// Every message after position `after` in the channels `member` may read,
+    /// oldest first, at most 200. The second value is the position to pass as
+    /// the next `after`: the last message's position, or the floor the pass
+    /// reached when nothing came back.
+    pub fn follow(&self, member: &str, after: i64, timeout: Duration) -> Result<(Vec<Message>, i64)> {
+        let deadline = Instant::now() + timeout;
+        let mut conn = self.lock()?;
+        let mut floor = after.max(0);
+        loop {
+            let top = top_of(&conn)?;
+            if top > floor {
+                let rows: Vec<(i64, i64, i64)> = {
+                    let mut st = conn
+                        .prepare(
+                            "SELECT m.channel, m.number, m.rowid FROM messages m
+                             WHERE m.rowid > ?2 AND m.rowid <= ?3
+                               AND EXISTS (SELECT 1 FROM members mb
+                                           WHERE mb.channel = m.channel AND mb.id = ?1 AND mb.read = 1)
+                             ORDER BY m.rowid LIMIT 200",
+                        )
+                        .map_err(db)?;
+                    let found: Vec<(i64, i64, i64)> = st
+                        .query_map(params![member, floor, top], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                        .map_err(db)?
+                        .collect::<rusqlite::Result<_>>()
+                        .map_err(db)?;
+                    found
+                };
+                if let Some(&(_, _, last)) = rows.last() {
+                    let msgs: Vec<Message> =
+                        rows.iter().map(|&(c, n, _)| message_at(&conn, c, n)).collect::<Result<_>>()?;
+                    return Ok((msgs, last));
+                }
+                floor = top;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return Ok((Vec::new(), floor));
+            }
+            conn = self
+                .wake
+                .wait_timeout(conn, (deadline - now).min(POLL))
+                .map_err(|_| Error::Db("the store lock was poisoned".into()))?
+                .0;
+        }
+    }
+
     pub fn wait(&self, member: &str, timeout: Duration) -> Result<Vec<Message>> {
         let deadline = Instant::now() + timeout;
         let mut conn = self.lock()?;
@@ -641,6 +694,10 @@ impl std::error::Error for Error {}
 
 fn db(e: rusqlite::Error) -> Error {
     Error::Db(e.to_string())
+}
+
+fn top_of(conn: &Connection) -> Result<i64> {
+    conn.query_row("SELECT COALESCE(MAX(rowid), 0) FROM messages", [], |r| r.get(0)).map_err(db)
 }
 
 fn now_ms() -> Result<i64> {
