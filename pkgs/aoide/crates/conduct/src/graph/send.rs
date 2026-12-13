@@ -1129,7 +1129,7 @@ fn production_person(inv: &Invocation) -> impl Fn(&[SessionRecord]) -> bool {
     let pid = match inv.door {
         Door::Cli => Some(std::process::id() as i32),
         Door::Daemon => door_pid(inv),
-        Door::Mcp | Door::A2a | Door::Pair => None,
+        Door::Mcp | Door::A2a | Door::Pair | Door::Net => None,
     };
     move |sessions| pid.is_some_and(|pid| real_caller_is_person(pid, sessions))
 }

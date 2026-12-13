@@ -21,6 +21,7 @@
 //! package — it reads the assembled registry's tool count, the one coupling
 //! the DI seam cannot sever.)
 
+use aoide_protocol::caller::Level;
 use aoide_protocol::output::Outcome;
 use aoide_protocol::registry::{arg, cmd, flag, Registry};
 use aoide_protocol::{Door, Invocation};
@@ -156,18 +157,21 @@ pub fn register_mail_serve(r: &mut Registry) {
     ));
 }
 
-/// `mcp token add|list|remove`: Cli door only. The MCP door is never given them,
-/// so an agent cannot reach them over the wire.
+/// `mcp token add|list|remove` and `mcp person set`: Cli door only. The MCP door is
+/// never given them, so an agent cannot reach them over the wire.
 pub fn register_mcp_tokens(r: &mut Registry) {
     r.insert(cmd!(
         path: ["mcp", "token", "add"],
         summary: "Mint an MCP token for ID and print it once. --person makes an agent token acting for that person; without it the token is the person's own.",
         args: [arg!("id", "string", true, "The agent id, or the person's id for a person token.")],
-        flags: [flag!("person", "string", "The person an agent token acts for.", value: "person")],
+        flags: [
+            flag!("person", "string", "The person an agent token acts for.", value: "person"),
+            flag!("grant", "string", "The most an agent token may do: read-only, member or admin. Needs --person.", value: "level", values: Level::NAMES),
+        ],
         gated: false,
         implemented: true,
         handler: crate::mcp_tokens::handle_add,
-        examples: ["mcp token add claude-7 --person ana", "mcp token add ana"],
+        examples: ["mcp token add claude-7 --person ana --grant member", "mcp token add ana"],
         doors: &[Door::Cli],
         kind: "token", verb: "act",
     ));
@@ -192,6 +196,21 @@ pub fn register_mcp_tokens(r: &mut Registry) {
         implemented: true,
         handler: crate::mcp_tokens::handle_remove,
         examples: ["mcp token remove claude-7"],
+        doors: &[Door::Cli],
+        kind: "token", verb: "act",
+    ));
+    r.insert(cmd!(
+        path: ["mcp", "person", "set"],
+        summary: "Set what ID may do (--clearance) and the most ID's agents may get (--ceiling): read-only, member or admin.",
+        args: [arg!("id", "string", true, "The person's id.")],
+        flags: [
+            flag!("clearance", "string", "What the person may do: read-only, member or admin.", value: "level", values: Level::NAMES, required: true),
+            flag!("ceiling", "string", "The most the person's agents may get: read-only, member or admin.", value: "level", values: Level::NAMES, required: true),
+        ],
+        gated: false,
+        implemented: true,
+        handler: crate::mcp_tokens::handle_person_set,
+        examples: ["mcp person set ana --clearance admin --ceiling member"],
         doors: &[Door::Cli],
         kind: "token", verb: "act",
     ));

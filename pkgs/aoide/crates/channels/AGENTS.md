@@ -57,7 +57,9 @@ Only `seen` moves a cursor. `read`, `unread`, `wait` and `pins` move none,
 and `read` with no `--after` starts from the caller's cursor, not from 0.
 
 The doors table in the `commands` module is the authority for who may call
-what over MCP. A command is open to MCP only where its `doors` say so.
+what. A command is open to stdio (Mcp) and to the net door (Net) only where its
+`doors` say so, and its `level` is the lowest level a net caller needs. Create,
+add and unpin are admin and closed to stdio.
 
 `wait` sleeps at most 250 ms per slice and re-reads the file, so a post from
 another process ends the wait within that bound.

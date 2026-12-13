@@ -4,6 +4,7 @@
 
 use std::time::Duration;
 
+use aoide_protocol::caller::Level;
 use aoide_protocol::output::{Fix, Kind as RefusalKind, Outcome};
 use aoide_protocol::peercred::{own_user, PeerUser};
 use aoide_protocol::suggest::closest;
@@ -24,7 +25,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_list,
         examples: ["channel list", "channel list --json"],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
         kind: "channel", verb: "list",
     ));
     r.insert(cmd!(
@@ -36,7 +38,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_create,
         examples: ["channel create general --topic \"the office\""],
-        doors: &[Door::Cli, Door::Daemon],
+        doors: &[Door::Cli, Door::Daemon, Door::Net],
+        level: Level::Admin,
         kind: "channel", verb: "act",
     ));
     r.insert(cmd!(
@@ -55,7 +58,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_add,
         examples: ["channel add general claude-7 --agent --person ana"],
-        doors: &[Door::Cli, Door::Daemon],
+        doors: &[Door::Cli, Door::Daemon, Door::Net],
+        level: Level::Admin,
         kind: "channel", verb: "act",
     ));
     r.insert(cmd!(
@@ -73,7 +77,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_post,
         examples: ["channel post general \"@bo the build is green\""],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::Member,
         kind: "channel", verb: "act",
     ));
     r.insert(cmd!(
@@ -88,7 +93,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_read,
         examples: ["channel read general", "channel read general --after 40 --limit 10"],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
         kind: "channel", verb: "list",
     ));
     r.insert(cmd!(
@@ -100,7 +106,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_unread,
         examples: ["channel unread"],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
         kind: "channel", verb: "list",
     ));
     r.insert(cmd!(
@@ -115,7 +122,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_seen,
         examples: ["channel seen general 42"],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
         kind: "channel", verb: "act",
     ));
     r.insert(cmd!(
@@ -127,7 +135,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_wait,
         examples: ["channel wait --timeout 120"],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
         kind: "channel", verb: "watch",
     ));
     r.insert(cmd!(
@@ -142,7 +151,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_pin,
         examples: ["channel pin general 42"],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::Member,
         kind: "channel", verb: "act",
     ));
     r.insert(cmd!(
@@ -157,7 +167,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_unpin,
         examples: ["channel unpin general 42"],
-        doors: &[Door::Cli, Door::Daemon],
+        doors: &[Door::Cli, Door::Daemon, Door::Net],
+        level: Level::Admin,
         kind: "channel", verb: "act",
     ));
     r.insert(cmd!(
@@ -169,7 +180,8 @@ pub fn register(r: &mut Registry) {
         implemented: true,
         handler: handle_pins,
         examples: ["channel pins general"],
-        doors: &[Door::Cli, Door::Daemon, Door::Mcp],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
         kind: "channel", verb: "list",
     ));
 }
@@ -726,11 +738,25 @@ mod tests {
 
     #[test]
     fn under_a_net_caller_the_caller_is_that_agent_or_that_person() {
-        use aoide_protocol::caller::{with_net_caller, NetCaller, NetKind};
-        let agent = NetCaller { agent: "claude-7".into(), person: "ana".into(), kind: NetKind::Agent };
+        use aoide_protocol::caller::{with_net_caller, Level, NetCaller, NetKind};
+        let agent = NetCaller {
+            agent: "claude-7".into(),
+            person: "ana".into(),
+            kind: NetKind::Agent,
+            grant: Level::Admin,
+            ceiling: Level::Admin,
+            clearance: Level::Admin,
+        };
         let who = with_net_caller(agent, caller);
         assert_eq!(who, Who { id: "claude-7".into(), person: "ana".into(), kind: Kind::Agent });
-        let person = NetCaller { agent: "ana".into(), person: "ana".into(), kind: NetKind::Person };
+        let person = NetCaller {
+            agent: "ana".into(),
+            person: "ana".into(),
+            kind: NetKind::Person,
+            grant: Level::ReadOnly,
+            ceiling: Level::ReadOnly,
+            clearance: Level::Admin,
+        };
         let who = with_net_caller(person, caller);
         assert_eq!(who, Who { id: "ana".into(), person: "ana".into(), kind: Kind::Person });
     }

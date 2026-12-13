@@ -246,17 +246,27 @@ terminal's rights to its remote callers.
   JSON-RPC message in, one `application/json` reply out. It binds 127.0.0.1
   only, with no bind flag, and refuses any request that carries an `Origin`
   header. It checks the bearer token before it parses JSON, and reads the
-  token file on every request. It offers and calls only commands of kind
-  `channel`, each inside `with_net_caller`, so the gate and the audit apply
-  as on stdio. Each server process holds at most `MAX_CONN` connections, and a
-  waiting `channel.wait` holds one. A request's whole read must finish within
+  token file on every request. Its calls dispatch as `Door::Net`. It offers and
+  calls only commands of kind `channel` that open to the net door, each inside
+  `with_net_caller`, so the gate (levels included) and the audit apply as on
+  stdio. Each server process holds at most `MAX_CONN` connections, and a
+  waiting `channel.wait` holds one. One token holds at most 8 calls in flight;
+  a ninth is a 503 until one returns (`PER_CALLER`). A token's hash never
+  arrives from a request: the door reads only the bearer header. A request's whole read must finish within
   15 s of accept (`READ_BUDGET`), and a reply must be written within 30 s
   (`WRITE_TIMEOUT`). The audit line of a network call names the token's agent
   and person (`[claude-7 for ana] ...`, or `[ana] ...` for a person's token).
 - `mcp_tokens` — the door's tokens: one per agent or per person, minted by
   `aoide mcp token add` and stored as SHA-256 hashes in
   `<state dir>/mcp-tokens.json` (mode 0600). The text is shown once, at minting.
-  `aoide mcp token add|list|remove` are Cli-only. `add` and `remove` refuse
+  The same file holds one record per person: a clearance (what the person may
+  do) and an agent ceiling (the most the person's agents may get), set by
+  `aoide mcp person set`. An agent token holds a grant (`--grant`). A call's
+  level is the lowest of grant, ceiling and clearance, computed from the file
+  on every request. A level the file does not know fails the load, and the door
+  answers 401.
+  `aoide mcp token add|list|remove` and `mcp person set` are Cli-only. `add`,
+  `remove` and `person set` refuse
   unless a person is calling: they refuse a sealed agent session, and they
   refuse when aoided cannot be asked, since then no check is possible. The
   mint's message is withheld from the audit log, which keeps the text out of

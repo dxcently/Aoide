@@ -741,7 +741,7 @@ Contract guarantees:
   below. `list` and `watch` are reads, `answer` is `act` and approves. `list` and
   `answer` take CLI and Daemon doors only; `watch` takes the CLI door only.
 - `doors` (optional string array on a command, and on a flag) — the doors that
-  may call the command, from `cli`, `daemon`, `mcp`, `a2a`. **Additive**, same
+  may call the command, from `cli`, `daemon`, `mcp`, `a2a`, `net`. **Additive**, same
   discipline: omitted from `schema --json` when it is the default `["cli",
   "daemon"]` (the terminal, and the aoided socket the terminal forwards
   through). A flag's `doors` is omitted when empty, which means the command's
@@ -749,6 +749,11 @@ Contract guarantees:
   declares them. `Command::check` is the one validator: a call through a door
   the command does not declare is refused as usage (exit 2) before the handler
   runs, and so is a flag that is present through a door its `doors` exclude.
+- `level` (optional string on a command, `read-only` | `member` | `admin`) — the
+  lowest level a net caller (a token's call through the `net` door) must hold to
+  call the command. **Additive**: omitted from `schema --json` when it is
+  `admin`, so absent means admin. `Command::check` reads it only when a net
+  caller is set.
   The MCP tool list and the A2A AgentCard list only the commands that declare
   `mcp` and `a2a`, and hide the flags a door does not open.
   Over MCP, the session read commands (`session` roster, `session find`,

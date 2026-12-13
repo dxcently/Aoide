@@ -18,19 +18,22 @@ The one public type is `Store`. Its methods are the whole API:
 
 The commands (`commands::register`, appended to the cli registry) are:
 
-| Path | Verb | Doors |
-|---|---|---|
-| `channel list` | list | Cli, Daemon, Mcp |
-| `channel create NAME [--topic]` | act | Cli, Daemon |
-| `channel add CHANNEL MEMBER [--person] [--agent] [--read-only]` | act | Cli, Daemon |
-| `channel post CHANNEL TEXT [--reply] [--ref]` | act | Cli, Daemon, Mcp |
-| `channel read CHANNEL [--after] [--limit]` | list | Cli, Daemon, Mcp |
-| `channel unread` | list | Cli, Daemon, Mcp |
-| `channel seen CHANNEL NUMBER` | act | Cli, Daemon, Mcp |
-| `channel wait [--timeout]` | watch | Cli, Daemon, Mcp |
-| `channel pin CHANNEL REFERENCE` | act | Cli, Daemon, Mcp |
-| `channel unpin CHANNEL REFERENCE` | act | Cli, Daemon |
-| `channel pins CHANNEL` | list | Cli, Daemon, Mcp |
+| Path | Verb | Doors | Level |
+|---|---|---|---|
+| `channel list` | list | Cli, Daemon, Mcp, Net | read-only |
+| `channel create NAME [--topic]` | act | Cli, Daemon, Net | admin |
+| `channel add CHANNEL MEMBER [--person] [--agent] [--read-only]` | act | Cli, Daemon, Net | admin |
+| `channel post CHANNEL TEXT [--reply] [--ref]` | act | Cli, Daemon, Mcp, Net | member |
+| `channel read CHANNEL [--after] [--limit]` | list | Cli, Daemon, Mcp, Net | read-only |
+| `channel unread` | list | Cli, Daemon, Mcp, Net | read-only |
+| `channel seen CHANNEL NUMBER` | act | Cli, Daemon, Mcp, Net | read-only |
+| `channel wait [--timeout]` | watch | Cli, Daemon, Mcp, Net | read-only |
+| `channel pin CHANNEL REFERENCE` | act | Cli, Daemon, Mcp, Net | member |
+| `channel unpin CHANNEL REFERENCE` | act | Cli, Daemon, Net | admin |
+| `channel pins CHANNEL` | list | Cli, Daemon, Mcp, Net | read-only |
+
+Mcp is stdio; Net is the HTTP door with a token. `Level` is the lowest level a
+net caller needs; stdio has no level.
 
 The data types are `Who`, `Kind`, `ChannelInfo`, `Message` and `Error`. Each
 derives `Serialize`, so a caller can emit them as JSON without this crate

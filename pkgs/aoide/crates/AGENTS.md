@@ -34,7 +34,8 @@ reaches `Registry::insert` and the golden never sees it.
 The MCP-open set has a second golden per app crate,
 `mcp_open_paths_match_the_golden_snapshot`. Every `doors:` line that opens a
 command to MCP updates that list in the same commit; a command is closed to
-MCP until its own `doors` says otherwise.
+MCP until its own `doors` says otherwise. The net-open set and the level each
+open command needs have their own golden, `net_open_levels_match_the_golden_snapshot`.
 
 Every command also declares its `kind` and `verb` in its own `cmd!`, and two
 goldens in `cli/src/registry.rs` pin them: `kinds_match_the_golden_snapshot`
@@ -174,6 +175,12 @@ an open door differently (`local_daemon`'s `Door::Daemon => None`), never to
 refuse one. MCP's `tools/list` and A2A's card list exactly what their door
 opens, so a command is closed to both until its entry says otherwise, and
 each app crate's `mcp_open_paths_match_the_golden_snapshot` pins that set.
+
+A call through the net door (`Door::Net`) is one that arrived over the HTTP
+door with a token. Every command the net door opens also declares a `level`,
+the lowest level its caller must hold (`read-only`, `member`, `admin`; absent
+means admin). `Command::check` refuses a net caller below that level before the
+command's arguments are read, whatever door the call came by.
 
 ## Listing layout
 

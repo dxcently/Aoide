@@ -3,10 +3,15 @@
 //!
 //! A token is shown once, at `mcp token add`, and never stored. The file is read
 //! on every request, so a removed token stops working on the next request.
+//!
+//! The same file holds each person's levels: a clearance and an agent ceiling,
+//! set by `mcp person set`. A token call's level is computed from the file on
+//! every request (`caller_of`), so nothing caches it.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
+use aoide_protocol::caller::{Level, NetCaller, NetKind};
 use aoide_protocol::output::{Fix, Kind, Outcome};
 use aoide_protocol::Invocation;
 use aoide_storage::node_store::token_bytes_eq;
@@ -18,7 +23,7 @@ use serde_json::json;
 const FILE: &str = "mcp-tokens.json";
 
 /// One minted token, without its text: what `mcp token list` shows, plus the
-/// hash `authenticate` compares against.
+/// hash `resolve` compares against.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Token {
     /// The agent id, or the person's own id for a person token.
@@ -31,12 +36,31 @@ pub struct Token {
     pub hash: String,
     /// Unix milliseconds at minting.
     pub created: i64,
+    /// The most an agent token may do, before its person's limits. Read only
+    /// for an agent token; a person token stores the floor.
+    #[serde(default = "Level::floor")]
+    pub grant: Level,
 }
 
+/// A person's limits: what the person may do (`clearance`) and the most any
+/// agent acting for them may do (`ceiling`). A person with no record holds the
+/// floor for both.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: String,
+    #[serde(default = "Level::floor")]
+    pub clearance: Level,
+    #[serde(default = "Level::floor")]
+    pub ceiling: Level,
+}
+
+/// The whole tokens file: every token and every person record.
 #[derive(Debug, Default, Serialize, Deserialize)]
-struct File {
+pub struct File {
     #[serde(default)]
-    tokens: Vec<Token>,
+    pub tokens: Vec<Token>,
+    #[serde(default)]
+    pub people: Vec<Person>,
 }
 
 /// `<state dir>/mcp-tokens.json`.
@@ -44,19 +68,18 @@ pub fn path() -> PathBuf {
     aoide_storage::fs::state_dir().join(FILE)
 }
 
-/// Every stored token. A missing file is an empty list; an unreadable one is an error.
-pub fn load(path: &Path) -> io::Result<Vec<Token>> {
+/// The whole file. A missing file is empty; an unreadable one, or one with a
+/// level the file does not know, is an error.
+pub fn load(path: &Path) -> io::Result<File> {
     match std::fs::read(path) {
-        Ok(bytes) => serde_json::from_slice::<File>(&bytes)
-            .map(|f| f.tokens)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(bytes) => serde_json::from_slice::<File>(&bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(File::default()),
         Err(e) => Err(e),
     }
 }
 
-fn save(path: &Path, tokens: Vec<Token>) -> io::Result<()> {
-    let bytes = serde_json::to_vec_pretty(&File { tokens }).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+fn save(path: &Path, file: &File) -> io::Result<()> {
+    let bytes = serde_json::to_vec_pretty(file).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -69,52 +92,87 @@ pub fn hash_of(token: &str) -> String {
 }
 
 /// Mint a token for `id`, replacing any token it already holds. `person` makes
-/// an agent token acting for that person; `None` makes the person's own token.
-/// Returns the token text: the only time it exists in the clear.
-pub fn mint(path: &Path, id: &str, person: Option<&str>, now_ms: i64) -> io::Result<String> {
+/// an agent token acting for that person with `grant`; `None` makes the
+/// person's own token, which holds no grant. Keeps the person records as they
+/// are. Returns the token text: the only time it exists in the clear.
+pub fn mint(path: &Path, id: &str, person: Option<&str>, grant: Level, now_ms: i64) -> io::Result<String> {
     let mut raw = [0u8; 32];
     aoide_protocol::host_random::fill(&mut raw)?;
     let token = hex_encode(&raw);
-    let (kind, person) = match person {
-        Some(p) => ("agent", p),
-        None => ("person", id),
+    let (kind, person, grant) = match person {
+        Some(p) => ("agent", p, grant),
+        None => ("person", id, Level::floor()),
     };
-    let mut tokens = load(path)?;
-    tokens.retain(|t| t.id != id);
-    tokens.push(Token {
+    let mut file = load(path)?;
+    file.tokens.retain(|t| t.id != id);
+    file.tokens.push(Token {
         id: id.to_string(),
         person: person.to_string(),
         kind: kind.to_string(),
         hash: hash_of(&token),
         created: now_ms,
+        grant,
     });
-    save(path, tokens)?;
+    save(path, &file)?;
     Ok(token)
 }
 
-/// Drop the token `id` holds. `false` when it held none.
+/// Drop the token `id` holds. `false` when it held none. Keeps the person records.
 pub fn remove(path: &Path, id: &str) -> io::Result<bool> {
-    let mut tokens = load(path)?;
-    let before = tokens.len();
-    tokens.retain(|t| t.id != id);
-    if tokens.len() == before {
+    let mut file = load(path)?;
+    let before = file.tokens.len();
+    file.tokens.retain(|t| t.id != id);
+    if file.tokens.len() == before {
         return Ok(false);
     }
-    save(path, tokens)?;
+    save(path, &file)?;
     Ok(true)
 }
 
-/// The token whose hash matches `presented`, if any. Every stored hash is
-/// compared, with no early exit, so the time taken does not say which one matched.
-pub fn authenticate(path: &Path, presented: &str) -> io::Result<Option<Token>> {
+/// Set `id`'s clearance and agent ceiling. Keeps the tokens.
+pub fn set_person(path: &Path, id: &str, clearance: Level, ceiling: Level) -> io::Result<()> {
+    let mut file = load(path)?;
+    file.people.retain(|p| p.id != id);
+    file.people.push(Person { id: id.to_string(), clearance, ceiling });
+    save(path, &file)
+}
+
+/// The identity a token acts as, with the person's limits. Two records for one
+/// person (a hand edit) resolve to the lower of each limit; no record gives the floor.
+pub fn caller_of(file: &File, token: &Token) -> NetCaller {
+    let kind = if token.kind == "person" { NetKind::Person } else { NetKind::Agent };
+    let (clearance, ceiling) = file
+        .people
+        .iter()
+        .filter(|p| p.id == token.person)
+        .fold(None, |acc: Option<(Level, Level)>, p| match acc {
+            None => Some((p.clearance, p.ceiling)),
+            Some((c, k)) => Some((c.min(p.clearance), k.min(p.ceiling))),
+        })
+        .unwrap_or((Level::floor(), Level::floor()));
+    NetCaller {
+        agent: token.id.clone(),
+        person: token.person.clone(),
+        kind,
+        grant: token.grant,
+        ceiling,
+        clearance,
+    }
+}
+
+/// The caller `presented` names, if a token holds its hash. One load per
+/// request. Every stored hash is compared, with no early exit, so the time
+/// taken does not say which one matched.
+pub fn resolve(path: &Path, presented: &str) -> io::Result<Option<NetCaller>> {
+    let file = load(path)?;
     let want = hash_of(presented);
     let mut found = None;
-    for t in load(path)? {
+    for t in &file.tokens {
         if token_bytes_eq(&t.hash, &want) && found.is_none() {
-            found = Some(t);
+            found = Some(t.clone());
         }
     }
-    Ok(found)
+    Ok(found.map(|t| caller_of(&file, &t)))
 }
 
 /// Who is asking to mint or remove a token.
@@ -134,8 +192,8 @@ pub fn refuse_unless_person(command: &str, seen: Caller) -> Option<Outcome> {
         Caller::AgentSession => Some(Outcome::refuse(
             command,
             Kind::Refused,
-            "an agent session cannot change MCP tokens",
-            "only a person mints or removes a token",
+            "an agent session cannot change MCP tokens or levels",
+            "only a person mints or removes a token or sets a level",
             Fix::None("run it from your own shell, outside any conducted session"),
         )),
         Caller::Unknown => Some(Outcome::refuse(
@@ -175,6 +233,20 @@ pub fn refuse_empty_person(command: &str, person: Option<&str>) -> Option<Outcom
     })
 }
 
+/// `--grant` belongs to an agent token: a person's own token acts at the
+/// person's clearance, so a grant with no `--person` is refused.
+pub fn refuse_grant_without_person(command: &str, person: Option<&str>, grant: Option<&str>) -> Option<Outcome> {
+    (person.is_none() && grant.is_some()).then(|| {
+        Outcome::refuse(
+            command,
+            Kind::Usage,
+            "`--grant` is for an agent token",
+            "a person's own token acts at the person's clearance",
+            Fix::Run("aoide mcp person set <id> --clearance <level> --ceiling <level>".to_string()),
+        )
+    })
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -183,12 +255,17 @@ fn now_ms() -> i64 {
 }
 
 fn io_refusal(command: &str, what: &str, e: &io::Error) -> Outcome {
+    let fix = if e.kind() == io::ErrorKind::InvalidData {
+        "the token file is not valid; repair it by hand or move it away"
+    } else {
+        "check that the state directory is writable"
+    };
     Outcome::refuse(
         command,
         Kind::Failed,
         what,
         format!("the token file could not be written or read: {}", e.kind()),
-        Fix::None("check that the state directory is writable"),
+        Fix::None(fix),
     )
     .with_fields(json!({ "detail": e.to_string() }))
 }
@@ -203,30 +280,54 @@ pub(crate) fn handle_add(inv: &Invocation) -> Outcome {
     if let Some(refusal) = refuse_empty_person(&cmd, person) {
         return refusal;
     }
-    match mint(&path(), id, person, now_ms()) {
+    let grant_flag = inv.flags.get("grant").map(String::as_str);
+    if let Some(refusal) = refuse_grant_without_person(&cmd, person, grant_flag) {
+        return refusal;
+    }
+    let grant = grant_flag.and_then(Level::parse).unwrap_or_else(Level::floor);
+    match mint(&path(), id, person, grant, now_ms()) {
         Ok(token) => {
             let (kind, person) = match person {
                 Some(p) => ("agent", p),
                 None => ("person", id),
             };
-            Outcome::ok(&cmd, format!("token for {id}: {token} (shown once; store it now)")).with_data(json!({
-                "id": id, "person": person, "kind": kind, "token": token,
-            }))
+            if kind == "person" {
+                let message = format!("token for {id}: {token} (shown once; store it now)");
+                return Outcome::ok(&cmd, message).with_data(json!({ "id": id, "person": person, "kind": kind, "token": token }));
+            }
+            let message = format!("token for {id}, grant {}: {token} (shown once; store it now)", grant.as_str());
+            Outcome::ok(&cmd, message)
+                .with_data(json!({ "id": id, "person": person, "kind": kind, "token": token, "grant": grant.as_str() }))
         }
         Err(e) => io_refusal(&cmd, "could not mint the token", &e),
     }
 }
 
 pub(crate) fn handle_list(inv: &Invocation) -> Outcome {
+    let cmd = inv.dotted();
     match load(&path()) {
-        Ok(tokens) => {
-            let rows: Vec<serde_json::Value> = tokens
+        Ok(file) => {
+            let rows: Vec<serde_json::Value> = file
+                .tokens
                 .iter()
-                .map(|t| json!({ "id": t.id, "person": t.person, "kind": t.kind, "created": t.created }))
+                .map(|t| {
+                    let level = caller_of(&file, t).level().as_str();
+                    let mut row = json!({ "id": t.id, "person": t.person, "kind": t.kind, "created": t.created, "level": level });
+                    if t.kind != "person" {
+                        row["grant"] = json!(t.grant.as_str());
+                    }
+                    row
+                })
                 .collect();
-            Outcome::ok(inv.dotted(), format!("{} token(s)", tokens.len())).with_data(json!({ "tokens": rows }))
+            let people: Vec<serde_json::Value> = file
+                .people
+                .iter()
+                .map(|p| json!({ "id": p.id, "clearance": p.clearance.as_str(), "ceiling": p.ceiling.as_str() }))
+                .collect();
+            Outcome::ok(&cmd, format!("{} token(s), {} person record(s)", file.tokens.len(), file.people.len()))
+                .with_data(json!({ "tokens": rows, "people": people }))
         }
-        Err(e) => io_refusal(&inv.dotted(), "could not read the tokens", &e),
+        Err(e) => io_refusal(&cmd, "could not read the tokens", &e),
     }
 }
 
@@ -249,6 +350,22 @@ pub(crate) fn handle_remove(inv: &Invocation) -> Outcome {
     }
 }
 
+pub(crate) fn handle_person_set(inv: &Invocation) -> Outcome {
+    let cmd = inv.dotted();
+    if let Some(refusal) = refuse_unless_person(&cmd, seen_caller()) {
+        return refusal;
+    }
+    let id = inv.args.first().map(String::as_str).unwrap_or_default();
+    // The registry checked both values against `Level::NAMES`; the floor is the fail-closed fallback.
+    let level = |flag: &str| inv.flags.get(flag).and_then(|v| Level::parse(v)).unwrap_or_else(Level::floor);
+    let (clearance, ceiling) = (level("clearance"), level("ceiling"));
+    match set_person(&path(), id, clearance, ceiling) {
+        Ok(()) => Outcome::ok(&cmd, format!("{id}: clearance {}, agent ceiling {}", clearance.as_str(), ceiling.as_str()))
+            .with_data(json!({ "id": id, "clearance": clearance.as_str(), "ceiling": ceiling.as_str() })),
+        Err(e) => io_refusal(&cmd, "could not set the person's levels", &e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,22 +379,23 @@ mod tests {
     #[test]
     fn add_list_and_remove_round_trip() {
         let p = tmp("round");
-        let token = mint(&p, "claude-7", Some("ana"), 1).unwrap();
+        let token = mint(&p, "claude-7", Some("ana"), Level::Member, 1).unwrap();
         assert_eq!(token.len(), 64, "32 random bytes as hex");
-        let all = load(&p).unwrap();
-        assert_eq!(all.len(), 1);
-        assert_eq!((all[0].id.as_str(), all[0].person.as_str(), all[0].kind.as_str()), ("claude-7", "ana", "agent"));
-        assert_eq!(authenticate(&p, &token).unwrap().map(|t| t.id), Some("claude-7".to_string()));
-        assert!(authenticate(&p, "not-the-token").unwrap().is_none());
+        let file = load(&p).unwrap();
+        assert_eq!(file.tokens.len(), 1);
+        let t = &file.tokens[0];
+        assert_eq!((t.id.as_str(), t.person.as_str(), t.kind.as_str(), t.grant), ("claude-7", "ana", "agent", Level::Member));
+        assert_eq!(resolve(&p, &token).unwrap().map(|c| c.agent), Some("claude-7".to_string()));
+        assert!(resolve(&p, "not-the-token").unwrap().is_none());
         assert!(remove(&p, "claude-7").unwrap());
-        assert!(authenticate(&p, &token).unwrap().is_none(), "a removed token authenticates nothing");
+        assert!(resolve(&p, &token).unwrap().is_none(), "a removed token authenticates nothing");
         assert!(!remove(&p, "claude-7").unwrap(), "removing twice reports nothing held");
     }
 
     #[test]
     fn the_file_holds_no_token_text() {
         let p = tmp("hash-only");
-        let token = mint(&p, "claude-7", Some("ana"), 1).unwrap();
+        let token = mint(&p, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
         assert!(!text.contains(&token), "the token text never reaches the file");
         assert!(text.contains(&hash_of(&token)), "its hash does");
@@ -286,21 +404,116 @@ mod tests {
     #[test]
     fn add_for_an_existing_id_replaces_the_token() {
         let p = tmp("replace");
-        let first = mint(&p, "claude-7", Some("ana"), 1).unwrap();
-        let second = mint(&p, "claude-7", Some("bo"), 2).unwrap();
+        let first = mint(&p, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        let second = mint(&p, "claude-7", Some("bo"), Level::Admin, 2).unwrap();
         assert_ne!(first, second);
-        assert!(authenticate(&p, &first).unwrap().is_none(), "the old token dies");
-        let now = authenticate(&p, &second).unwrap().expect("the new token works");
+        assert!(resolve(&p, &first).unwrap().is_none(), "the old token dies");
+        let now = resolve(&p, &second).unwrap().expect("the new token works");
         assert_eq!(now.person, "bo");
-        assert_eq!(load(&p).unwrap().len(), 1, "one token per id");
+        assert_eq!(load(&p).unwrap().tokens.len(), 1, "one token per id");
     }
 
     #[test]
     fn a_person_token_is_its_own_id_and_round_trips() {
         let p = tmp("person");
-        let token = mint(&p, "ana", None, 1).unwrap();
-        let held = authenticate(&p, &token).unwrap().expect("the person's token works");
-        assert_eq!((held.id.as_str(), held.person.as_str(), held.kind.as_str()), ("ana", "ana", "person"));
+        let token = mint(&p, "ana", None, Level::Admin, 1).unwrap();
+        let held = resolve(&p, &token).unwrap().expect("the person's token works");
+        assert_eq!((held.agent.as_str(), held.person.as_str(), held.kind), ("ana", "ana", NetKind::Person));
+        assert_eq!(load(&p).unwrap().tokens[0].grant, Level::floor(), "a person token holds no grant");
+    }
+
+    #[test]
+    fn mint_keeps_people_and_set_person_keeps_tokens() {
+        let p = tmp("keeps");
+        set_person(&p, "ana", Level::Admin, Level::Member).unwrap();
+        mint(&p, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        assert_eq!(load(&p).unwrap().people.len(), 1, "mint keeps the person records");
+        set_person(&p, "ana", Level::Member, Level::Member).unwrap();
+        let file = load(&p).unwrap();
+        assert_eq!(file.tokens.len(), 1, "set_person keeps the tokens");
+        assert_eq!(file.people, vec![Person { id: "ana".into(), clearance: Level::Member, ceiling: Level::Member }]);
+    }
+
+    #[test]
+    fn a_file_without_levels_reads_as_read_only() {
+        let p = tmp("old-shape");
+        let hash = hash_of("old-token");
+        std::fs::write(
+            &p,
+            format!(r#"{{"tokens":[{{"id":"claude-7","person":"ana","kind":"agent","hash":"{hash}","created":1}}]}}"#),
+        )
+        .unwrap();
+        let caller = resolve(&p, "old-token").unwrap().expect("an old token still resolves");
+        assert_eq!(caller.level(), Level::ReadOnly, "no grant, no person record: read-only");
+    }
+
+    #[test]
+    fn an_unknown_level_fails_the_load() {
+        let p = tmp("bad-level");
+        std::fs::write(&p, r#"{"tokens":[],"people":[{"id":"ana","clearance":"owner","ceiling":"admin"}]}"#).unwrap();
+        let e = load(&p).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData, "{e}");
+        assert!(resolve(&p, "anything").is_err(), "the door answers 401 on this");
+    }
+
+    #[test]
+    fn resolve_joins_the_token_to_its_person() {
+        let p = tmp("join");
+        set_person(&p, "ana", Level::Admin, Level::Member).unwrap();
+        let token = mint(&p, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        let c = resolve(&p, &token).unwrap().unwrap();
+        assert_eq!((c.grant, c.ceiling, c.clearance), (Level::Admin, Level::Member, Level::Admin));
+        assert_eq!(c.level(), Level::Member, "the ceiling binds");
+    }
+
+    #[test]
+    fn two_records_for_one_person_resolve_to_the_lowest() {
+        let file = File {
+            tokens: vec![Token {
+                id: "claude-7".into(),
+                person: "ana".into(),
+                kind: "agent".into(),
+                hash: String::new(),
+                created: 1,
+                grant: Level::Admin,
+            }],
+            people: vec![
+                Person { id: "ana".into(), clearance: Level::Admin, ceiling: Level::Admin },
+                Person { id: "ana".into(), clearance: Level::Member, ceiling: Level::ReadOnly },
+            ],
+        };
+        let c = caller_of(&file, &file.tokens[0]);
+        assert_eq!((c.ceiling, c.clearance), (Level::ReadOnly, Level::Member));
+    }
+
+    #[test]
+    fn a_grant_without_person_is_a_usage_refusal() {
+        let refused = refuse_grant_without_person("mcp.token.add", None, Some("member")).expect("a grant with no --person is refused");
+        assert_eq!(refused.status, aoide_protocol::output::Status::Usage, "{refused:?}");
+        assert!(refused.message.contains("`--grant` is for an agent token"), "{}", refused.message);
+        assert!(refuse_grant_without_person("mcp.token.add", Some("ana"), Some("member")).is_none());
+        assert!(refuse_grant_without_person("mcp.token.add", None, None).is_none());
+    }
+
+    #[test]
+    fn person_set_from_an_unchecked_session_is_refused_and_writes_nothing() {
+        let _lock = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let dir = aoide_test_support::unique_tmp("mcp-person-set");
+        std::fs::create_dir_all(&dir).unwrap();
+        let saved = aoide_test_support::EnvSaver::capture(&["AOIDE_STATE_DIR"]);
+        std::env::set_var("AOIDE_STATE_DIR", &dir);
+        let inv = Invocation {
+            path: vec!["mcp".into(), "person".into(), "set".into()],
+            args: vec!["ana".into()],
+            flags: [("clearance".to_string(), "admin".to_string()), ("ceiling".to_string(), "admin".to_string())]
+                .into_iter()
+                .collect(),
+            door: aoide_protocol::Door::Cli,
+        };
+        let out = handle_person_set(&inv);
+        drop(saved);
+        assert_eq!(out.status, aoide_protocol::output::Status::Error, "{out:?}");
+        assert!(!dir.join(FILE).exists(), "a refused set writes no file");
     }
 
     #[test]

@@ -58,16 +58,16 @@ pub type DispatchFn = fn(&Invocation) -> Outcome;
 /// Generate the MCP `tools` array from the command schema. Each command →
 /// one tool named by its dotted path; its args/flags become the inputSchema.
 pub fn tool_list(registry: &Registry) -> Value {
-    tool_list_scoped(registry, &|_| true)
+    tool_list_scoped(registry, Door::Mcp, &|_| true)
 }
 
 /// [`tool_list`] narrowed by `scope`: a command is listed only when it opens
 /// the MCP door AND `scope` admits it. The MCP HTTP door passes its channel-kind
 /// scope; stdio passes everything.
-pub(crate) fn tool_list_scoped(registry: &Registry, scope: &dyn Fn(&Command) -> bool) -> Value {
+pub(crate) fn tool_list_scoped(registry: &Registry, door: Door, scope: &dyn Fn(&Command) -> bool) -> Value {
     let tools: Vec<Tool> = registry
         .commands()
-        .filter(|c| c.opens(Door::Mcp) && scope(c))
+        .filter(|c| c.opens(door) && scope(c))
         .map(|c| {
             let mut properties: BTreeMap<String, ToolProperty> = BTreeMap::new();
             let mut required: Vec<String> = Vec::new();
@@ -81,7 +81,7 @@ pub(crate) fn tool_list_scoped(registry: &Registry, scope: &dyn Fn(&Command) -> 
                     required.push(a.name.to_string());
                 }
             }
-            for f in c.flags.iter().filter(|f| f.doors.is_empty() || f.doors.contains(&Door::Mcp)) {
+            for f in c.flags.iter().filter(|f| f.doors.is_empty() || f.doors.contains(&door)) {
                 properties.insert(
                     f.name.to_string(),
                     ToolProperty { kind: json_type(f.ty).to_string(), description: f.description.to_string() },
@@ -116,7 +116,7 @@ fn json_type(ty: &str) -> &'static str {
 /// `None` when the registry names no such tool. `Some(Err)` is a usage refusal
 /// of the arguments, made before any command runs: a bool flag takes JSON
 /// `true` or `false` (see [`bool_flag_value`]).
-fn invocation_from_call(name: &str, arguments: &Value, registry: &Registry) -> Option<Result<Invocation, Outcome>> {
+fn invocation_from_call(name: &str, arguments: &Value, registry: &Registry, door: Door) -> Option<Result<Invocation, Outcome>> {
     let cmd = registry.commands().find(|c| c.dotted() == name)?;
     let path: Vec<String> = cmd.path.iter().map(|s| s.to_string()).collect();
 
@@ -152,7 +152,7 @@ fn invocation_from_call(name: &str, arguments: &Value, registry: &Registry) -> O
         path,
         args,
         flags,
-        door: Door::Mcp,
+        door,
     }))
 }
 
@@ -186,7 +186,7 @@ pub(crate) fn value_to_string(v: &Value) -> String {
 /// Handle one JSON-RPC request, returning the response Value (or None for
 /// notifications that take no reply). `dispatch` runs each `tools/call`.
 fn handle<D: Fn(&Invocation) -> Outcome>(req: &Value, registry: &Registry, dispatch: D) -> Option<Value> {
-    handle_scoped(req, registry, dispatch, &|_| true)
+    handle_scoped(req, registry, Door::Mcp, dispatch, &|_| true)
 }
 
 /// [`handle`] with `scope` narrowing `tools/list` and `tools/call` alike: a
@@ -195,6 +195,7 @@ fn handle<D: Fn(&Invocation) -> Outcome>(req: &Value, registry: &Registry, dispa
 pub(crate) fn handle_scoped<D: Fn(&Invocation) -> Outcome>(
     req: &Value,
     registry: &Registry,
+    door: Door,
     dispatch: D,
     scope: &dyn Fn(&Command) -> bool,
 ) -> Option<Value> {
@@ -217,13 +218,13 @@ pub(crate) fn handle_scoped<D: Fn(&Invocation) -> Outcome>(
             };
             Ok(serde_json::to_value(init).expect("InitializeResult always serializes"))
         }
-        "tools/list" => Ok(tool_list_scoped(registry, scope)),
+        "tools/list" => Ok(tool_list_scoped(registry, door, scope)),
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or(Value::Null);
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
             let resolved = registry.commands().find(|c| c.dotted() == name).filter(|c| scope(c));
-            match resolved.and_then(|_| invocation_from_call(name, &arguments, registry)) {
+            match resolved.and_then(|_| invocation_from_call(name, &arguments, registry, door)) {
                 Some(parsed) => {
                     let outcome = match parsed {
                         Ok(inv) => dispatch(&inv),
@@ -624,15 +625,15 @@ mod tests {
         let refused = [json!("true"), json!("yes"), json!(1), json!(2.5), json!([]), json!({})];
         for name in ["submit", "windowed", "undying", "all"] {
             for v in &absent {
-                let inv = invocation_from_call("thing.go", &json!({ name: v }), &r)
+                let inv = invocation_from_call("thing.go", &json!({ name: v }), &r, Door::Mcp)
                     .expect("the tool exists")
                     .unwrap_or_else(|e| panic!("`{name}` = {v} is absent, not refused: {e:?}"));
                 assert!(!inv.flags.contains_key(name), "`{name}` = {v} must read as absent: {:?}", inv.flags);
             }
-            let on = invocation_from_call("thing.go", &json!({ name: true }), &r).unwrap().unwrap();
+            let on = invocation_from_call("thing.go", &json!({ name: true }), &r, Door::Mcp).unwrap().unwrap();
             assert_eq!(on.flags.get(name).map(String::as_str), Some("true"), "`{name}` = true is ON");
             for v in &refused {
-                let err = invocation_from_call("thing.go", &json!({ name: v }), &r)
+                let err = invocation_from_call("thing.go", &json!({ name: v }), &r, Door::Mcp)
                     .expect("the tool exists")
                     .expect_err(&format!("`{name}` = {v} is not a bool"));
                 assert_eq!(err.status, Status::Usage, "{err:?}");
@@ -640,7 +641,7 @@ mod tests {
                 assert!(err.message.contains("true") && err.message.contains("false"), "{}", err.message);
             }
         }
-        let text = invocation_from_call("thing.go", &json!({ "text": "false" }), &r).unwrap().unwrap();
+        let text = invocation_from_call("thing.go", &json!({ "text": "false" }), &r, Door::Mcp).unwrap().unwrap();
         assert_eq!(text.flags.get("text").map(String::as_str), Some("false"), "a string flag keeps its own spelling");
     }
 
@@ -665,6 +666,7 @@ mod tests {
             "thing.go",
             &json!({ "yes": false, "undying": true }),
             &r,
+            Door::Mcp,
         )
         .unwrap()
         .unwrap();

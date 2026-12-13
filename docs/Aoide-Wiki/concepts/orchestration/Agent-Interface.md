@@ -128,7 +128,10 @@ acts for a person, or for a person. Minting and removing are refused unless a
 person is calling: a sealed agent session is refused, and so is any caller when
 aoided cannot be asked. A same-user process that writes the token file directly
 is not stopped by that guard, as with every same-user file. The door offers
-only the eight `channel` tools, and its callers never approve a gated send.
+only the `channel` tools. Each token acts at the lowest of its grant (`--grant`
+on `mcp token add`), its person's agent ceiling and its person's clearance (set
+by `mcp person set`); a command above that level is refused before it runs.
+Its callers never approve a gated send.
 
 ## Agent-first ergonomics
 

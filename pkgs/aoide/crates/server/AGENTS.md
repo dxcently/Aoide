@@ -97,17 +97,25 @@ a2a spawn probe needs `/bin/sh` + `printf`'s byte-exact output.
   tool, never dispatched. Each call runs inside `with_net_caller`, which
   `aoide-channels`' `caller()` reads first. A process that was itself launched
   under a sealed session does not lend that session's rights here: the caller
-  is the token's agent or person, not the launcher. Its `Door::Mcp` gate and
-  `can_approve` rules are the stdio door's, unchanged. A call is in scope only
-  when it is `kind == "channel"` AND opens to MCP, and the scope is checked on
-  the command the call resolves to. The audit line of a network call names the
+  is the token's agent or person, not the launcher. Its calls dispatch as
+  `Door::Net`, whose `can_approve` is false (as for stdio). A call is in scope
+  only when it is `kind == "channel"` AND opens to the net door, and the scope
+  is checked on the command the call resolves to. Every command the door opens
+  declares a `level`, which the gate checks against the token's computed level
+  (protocol AGENTS.md). Levels bind token callers only. A local session at the
+  CLI, the daemon or stdio door carries no token and keeps the reach its doors
+  give it: the same residual as the same-user file until agents run as their
+  own users. Channel text is data to whoever reads it, so an agent granted
+  admin can be talked into admin acts. Each token holds at most `PER_CALLER`
+  calls in flight; the ninth is a 503 (`State::enter`, released by `Slot`'s
+  drop). A token's hash never arrives from a request. The audit line of a network call names the
   token's agent and person. Each process holds at most `MAX_CONN` connections,
   and a request's whole read has a 15 s budget (`READ_BUDGET`, enforced per read
   by `Deadline`), with a 30 s write timeout.
-- **Minting is a person's act, and the guard fails closed** (`mcp_tokens.rs`).
-  `mcp token add` and `remove` pass `refuse_unless_person`: an agent session
-  is refused, and so is a caller when aoided does not answer (it cannot be
-  asked for its seal key). A process of the same user that writes
+- **Minting and levels are a person's act, and the guard fails closed**
+  (`mcp_tokens.rs`). `mcp token add`, `remove` and `mcp person set` pass
+  `refuse_unless_person`: an agent session is refused, and so is a caller when
+  aoided does not answer (it cannot be asked for its seal key). A process of the same user that writes
   `mcp-tokens.json` directly is not stopped by the guard, the same residual as
   every same-user file until agents run as their own users. The mint's message
   is withheld from the audit log by its path (`is_token_mint` in the CLI's

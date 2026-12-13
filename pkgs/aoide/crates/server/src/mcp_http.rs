@@ -7,13 +7,15 @@
 //! inside `with_net_caller`, so the gate and the audit apply as on stdio. Only
 //! commands of kind `channel` are offered or callable here.
 
+use std::collections::BTreeMap;
 use std::io::{self, BufReader};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use aoide_protocol::caller::{with_net_caller, NetCaller, NetKind};
+use aoide_protocol::caller::with_net_caller;
 use aoide_protocol::registry::{Command, Registry};
 use aoide_protocol::wire::JsonRpcResponse;
 use aoide_protocol::{Door, Invocation};
@@ -21,7 +23,53 @@ use serde_json::Value;
 
 use crate::a2a::{parse_http_request, write_http_response_with, ConnGuard, HttpRequest, IN_FLIGHT, MAX_CONN};
 use crate::mcp::{handle_scoped, DispatchFn};
-use crate::mcp_tokens::{self, Token};
+use crate::mcp_tokens;
+
+/// The most calls one caller may have in flight at once. A ninth is a 503, so
+/// one token's long `channel.wait` calls cannot take every connection.
+pub(crate) const PER_CALLER: usize = 8;
+
+/// What the door shares across connections: the tokens file, and each caller's
+/// calls in flight.
+pub struct State {
+    pub(crate) tokens: PathBuf,
+    busy: Mutex<BTreeMap<String, usize>>,
+}
+
+impl State {
+    pub fn new(tokens: PathBuf) -> State {
+        State { tokens, busy: Mutex::new(BTreeMap::new()) }
+    }
+
+    /// A slot for one call by `id`, or `None` when `id` already holds `PER_CALLER`.
+    pub(crate) fn enter(self: &Arc<State>, id: &str) -> Option<Slot> {
+        let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        let count = busy.get(id).copied().unwrap_or(0);
+        if count >= PER_CALLER {
+            return None;
+        }
+        busy.insert(id.to_string(), count + 1);
+        Some(Slot { state: Arc::clone(self), id: id.to_string() })
+    }
+}
+
+/// One in-flight call. Dropping it frees the caller's slot.
+pub(crate) struct Slot {
+    state: Arc<State>,
+    id: String,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut busy = self.state.busy.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = busy.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                busy.remove(&self.id);
+            }
+        }
+    }
+}
 
 /// The port `mcp serve --http` binds when `--port` is absent.
 pub const DEFAULT_PORT: u16 = 8711;
@@ -59,11 +107,11 @@ const ROUTE: &str = "/mcp";
 /// Bind `127.0.0.1:port` and serve until the process ends.
 pub fn serve(registry: &'static Registry, dispatch: DispatchFn, port: u16) -> io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
-    serve_on(listener, registry, dispatch, mcp_tokens::path())
+    serve_on(listener, registry, dispatch, Arc::new(State::new(mcp_tokens::path())))
 }
 
-/// [`serve`] on a listener the caller already bound, with the token file named.
-pub fn serve_on(listener: TcpListener, registry: &'static Registry, dispatch: DispatchFn, tokens: PathBuf) -> io::Result<()> {
+/// [`serve`] on a listener the caller already bound, with the shared state given.
+pub fn serve_on(listener: TcpListener, registry: &'static Registry, dispatch: DispatchFn, state: Arc<State>) -> io::Result<()> {
     for incoming in listener.incoming() {
         let mut stream = match incoming {
             Ok(s) => s,
@@ -78,10 +126,10 @@ pub fn serve_on(listener: TcpListener, registry: &'static Registry, dispatch: Di
             let _ = write_http_response_with(&mut stream, 503, b"{}", &[]);
             continue;
         }
-        let tokens = tokens.clone();
+        let state = Arc::clone(&state);
         std::thread::spawn(move || {
             let _guard = ConnGuard;
-            if let Err(e) = handle_connection(stream, registry, dispatch, &tokens) {
+            if let Err(e) = handle_connection(stream, registry, dispatch, &state) {
                 eprintln!("aoide mcp serve: connection error: {e}");
             }
         });
@@ -110,13 +158,13 @@ impl Reply {
     }
 }
 
-fn handle_connection(stream: TcpStream, registry: &'static Registry, dispatch: DispatchFn, tokens: &Path) -> io::Result<()> {
+fn handle_connection(stream: TcpStream, registry: &'static Registry, dispatch: DispatchFn, state: &Arc<State>) -> io::Result<()> {
     let until = Instant::now() + READ_BUDGET;
     let source = Deadline { inner: stream.try_clone()?, stream: stream.try_clone()?, until };
     let mut reader = BufReader::new(source);
     let mut writer = stream;
     let reply = match parse_http_request(&mut reader, Instant::now()) {
-        Ok(req) => route(&req, registry, dispatch, tokens),
+        Ok(req) => route(&req, registry, dispatch, state),
         Err(e) if e.idle => return Ok(()),
         Err(e) => Reply::empty(e.status),
     };
@@ -126,8 +174,8 @@ fn handle_connection(stream: TcpStream, registry: &'static Registry, dispatch: D
 
 /// What a request is answered with, in this order: its route and method, the
 /// `Origin` refusal (a browser's request, never an agent's), the bearer token,
-/// the JSON-RPC body, then the call itself.
-fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, tokens: &Path) -> Reply {
+/// the caller's slot, the JSON-RPC body, then the call itself.
+fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, state: &Arc<State>) -> Reply {
     if req.path != ROUTE {
         return Reply::empty(404);
     }
@@ -140,9 +188,12 @@ fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, t
     let Some(presented) = req.bearer.as_deref() else {
         return Reply::unauthorized();
     };
-    let held = match mcp_tokens::authenticate(tokens, presented) {
-        Ok(Some(held)) => held,
+    let net = match mcp_tokens::resolve(&state.tokens, presented) {
+        Ok(Some(net)) => net,
         Ok(None) | Err(_) => return Reply::unauthorized(),
+    };
+    let Some(_slot) = state.enter(&net.agent) else {
+        return Reply::empty(503);
     };
     let body: Value = match serde_json::from_slice(&req.body) {
         Ok(v) => v,
@@ -151,23 +202,16 @@ fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, t
             return Reply::json(400, &serde_json::to_value(resp).expect("JsonRpcResponse always serializes"));
         }
     };
-    let net = net_caller(&held);
     let call = |inv: &Invocation| with_net_caller(net.clone(), || dispatch(inv));
-    match handle_scoped(&body, registry, call, &in_scope) {
+    match handle_scoped(&body, registry, Door::Net, call, &in_scope) {
         Some(resp) => Reply::json(200, &resp),
         None => Reply { status: 202, body: Vec::new(), extra: Vec::new() },
     }
 }
 
-/// The commands this door offers and calls: channel-kind commands that open to MCP.
-fn in_scope(c: &Command) -> bool {
-    c.kind == "channel" && c.opens(Door::Mcp)
-}
-
-/// The identity a token's call acts as. A person's token is that person.
-fn net_caller(held: &Token) -> NetCaller {
-    let kind = if held.kind == "person" { NetKind::Person } else { NetKind::Agent };
-    NetCaller { agent: held.id.clone(), person: held.person.clone(), kind }
+/// The commands this door offers and calls: channel-kind commands that open to the net door.
+pub(crate) fn in_scope(c: &Command) -> bool {
+    c.kind == "channel" && c.opens(Door::Net)
 }
 
 #[cfg(test)]
@@ -175,11 +219,13 @@ mod tests {
     use super::*;
     use aoide_channels::{Kind as ChannelKind, Store, Who};
     use aoide_protocol::output::Outcome;
+    use aoide_protocol::caller::Level;
     use aoide_protocol::registry::cmd;
     use aoide_protocol::Door;
     use serde_json::json;
     use std::io::{Read, Write};
     use std::net::SocketAddr;
+    use std::path::Path;
     use std::sync::atomic::AtomicUsize;
     use std::sync::OnceLock;
 
@@ -219,6 +265,7 @@ mod tests {
         addr: SocketAddr,
         tokens: PathBuf,
         state: PathBuf,
+        shared: Arc<State>,
     }
 
     /// A door on a fresh loopback port, with a state dir holding a channel
@@ -234,13 +281,15 @@ mod tests {
         let claude = Who { id: "claude-7".into(), person: "ana".into(), kind: ChannelKind::Agent };
         store.add_member(general, "ana", &claude, true, true).unwrap();
         let tokens = state.join("mcp-tokens.json");
+        mcp_tokens::set_person(&tokens, "ana", Level::Admin, Level::Admin).unwrap();
+        let shared = Arc::new(State::new(tokens.clone()));
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let addr = listener.local_addr().unwrap();
-        let door_tokens = tokens.clone();
+        let door = Arc::clone(&shared);
         std::thread::spawn(move || {
-            let _ = serve_on(listener, registry(), dispatch, door_tokens);
+            let _ = serve_on(listener, registry(), dispatch, door);
         });
-        Fixture { addr, tokens, state }
+        Fixture { addr, tokens, state, shared }
     }
 
     /// Send one raw request; read the status, the header block and the body.
@@ -276,6 +325,12 @@ mod tests {
         let resp: Value = serde_json::from_str(&body).unwrap();
         let text = resp["result"]["content"][0]["text"].as_str().unwrap_or_else(|| panic!("{resp}"));
         serde_json::from_str(text).unwrap()
+    }
+
+    /// The one refusal or answer a call's Outcome carries: its status and message.
+    fn outcome(addr: SocketAddr, token: &str, name: &str, args: Value) -> (String, String) {
+        let out = call(addr, token, name, args);
+        (out["status"].as_str().unwrap().to_string(), out["message"].as_str().unwrap().to_string())
     }
 
     fn list_names(addr: SocketAddr, token: &str) -> Vec<String> {
@@ -316,10 +371,10 @@ mod tests {
     fn a_wrong_or_removed_token_is_401() {
         let f = fixture("wrong");
         let _g = env_guard(&f.state);
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let (status, _, _) = post(f.addr, Some("0000"), "", &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
         assert_eq!(status, 401, "a wrong token");
-        assert_eq!(list_names(f.addr, &token).len(), 8, "the right token works");
+        assert!(list_names(f.addr, &token).contains(&"channel.list".to_string()), "the right token works");
         assert!(mcp_tokens::remove(&f.tokens, "claude-7").unwrap());
         let (status, _, _) = post(f.addr, Some(&token), "", &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
         assert_eq!(status, 401, "a removed token dies on the next request");
@@ -330,7 +385,7 @@ mod tests {
     fn a_request_with_an_origin_is_403_even_with_a_good_token() {
         let f = fixture("origin");
         let _g = env_guard(&f.state);
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let (status, _, _) = post(
             f.addr,
             Some(&token),
@@ -351,24 +406,29 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_is_exactly_the_eight_channel_tools_for_an_agent_and_a_person() {
+    fn tools_list_is_every_channel_tool_and_nothing_else() {
         let f = fixture("list");
         let _g = env_guard(&f.state);
-        let agent = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
-        let person = mcp_tokens::mint(&f.tokens, "ana", None, 1).unwrap();
-        let eight = [
-            "channel.list", "channel.pin", "channel.pins", "channel.post", "channel.read", "channel.seen",
-            "channel.unread", "channel.wait",
-        ];
-        assert_eq!(list_names(f.addr, &agent), eight);
-        assert_eq!(list_names(f.addr, &person), eight);
+        let agent = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        let person = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let mut channel: Vec<String> = registry()
+            .commands()
+            .filter(|c| c.path.first() == Some(&"channel"))
+            .map(|c| c.dotted())
+            .collect();
+        channel.sort();
+        let names = list_names(f.addr, &agent);
+        assert_eq!(names, channel);
+        assert!(names.contains(&"channel.create".to_string()), "{names:?}");
+        assert!(!names.contains(&"guide".to_string()), "{names:?}");
+        assert_eq!(list_names(f.addr, &person), channel);
     }
 
     #[test]
     fn channel_post_over_the_door_is_authored_by_the_token_agent_with_its_person() {
         let f = fixture("post");
         let _g = env_guard(&f.state);
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let out = call(f.addr, &token, "channel.post", json!({ "channel": "general", "text": "hello from the door" }));
         assert_eq!(out["status"], "ok", "{out}");
         let store = Store::open(&f.state.join("channels.db")).unwrap();
@@ -383,7 +443,7 @@ mod tests {
     fn a_non_channel_tool_is_an_error_and_is_never_dispatched() {
         let f = fixture("guide");
         let _g = env_guard(&f.state);
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let before = GUIDE_RUNS.load(Ordering::SeqCst);
         let (status, _, body) = post(
             f.addr,
@@ -401,7 +461,7 @@ mod tests {
     fn channel_wait_with_timeout_zero_returns_200_over_the_socket() {
         let f = fixture("wait");
         let _g = env_guard(&f.state);
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let out = call(f.addr, &token, "channel.wait", json!({ "timeout": 0 }));
         assert_eq!(out["status"], "ok", "{out}");
     }
@@ -411,7 +471,7 @@ mod tests {
         let f = fixture("person");
         let _g = env_guard(&f.state);
         let store = Store::open(&f.state.join("channels.db")).unwrap();
-        let token = mcp_tokens::mint(&f.tokens, "ana", None, 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
         let out = call(f.addr, &token, "channel.post", json!({ "channel": "general", "text": "as the person" }));
         assert_eq!(out["status"], "ok", "{out}");
         let ch = store.channel_id("general").unwrap();
@@ -423,7 +483,7 @@ mod tests {
     #[test]
     fn an_empty_origin_line_is_403() {
         let f = fixture("origin-empty");
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let (status, _, _) = post(f.addr, Some(&token), "Origin:\r\n", &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
         assert_eq!(status, 403);
     }
@@ -432,7 +492,7 @@ mod tests {
     #[test]
     fn a_later_empty_origin_line_does_not_clear_an_earlier_one() {
         let f = fixture("origin-later");
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let (status, _, _) = post(
             f.addr,
             Some(&token),
@@ -463,33 +523,13 @@ mod tests {
         assert_eq!(status, 401, "wrong token");
     }
 
-    /// `channel.create` is channel-kind but closed to MCP: the same unknown-tool
-    /// error `guide` gets, and no channel is created.
-    #[test]
-    fn channel_create_over_the_door_is_an_unknown_tool_and_creates_nothing() {
-        let f = fixture("create");
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
-        let _g = env_guard(&f.state);
-        let (status, _, body) = post(
-            f.addr,
-            Some(&token),
-            "",
-            &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "channel.create", "arguments": { "name": "newroom" } } }),
-        );
-        assert_eq!(status, 200);
-        let resp: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(resp["error"]["code"], -32602, "{resp}");
-        let store = Store::open(&f.state.join("channels.db")).unwrap();
-        assert!(store.channel_id("newroom").is_err(), "no channel was created");
-    }
-
     /// A client that sends headers and then stalls is answered within the read
     /// budget (a 400), and a normal request on a new connection still succeeds.
     /// This takes about the budget, 15 s.
     #[test]
     fn a_stalled_request_is_cut_within_the_read_budget() {
         let f = fixture("stall");
-        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
         let started = Instant::now();
         let mut conn = TcpStream::connect(f.addr).unwrap();
         conn.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
@@ -498,6 +538,124 @@ mod tests {
         let _ = conn.read_to_string(&mut buf);
         assert!(started.elapsed() < Duration::from_secs(20), "cut after {:?}", started.elapsed());
         assert!(buf.starts_with("HTTP/1.1 400"), "{buf}");
-        assert_eq!(list_names(f.addr, &token).len(), 8, "the next request succeeds");
+        assert!(list_names(f.addr, &token).contains(&"channel.list".to_string()), "the next request succeeds");
     }
+
+    /// `channel.create` is open to the net door at admin: a member's token is refused
+    /// by the gate, and nothing is created.
+    #[test]
+    fn each_layer_alone_refuses_channel_create() {
+        let f = fixture("layers");
+        let _g = env_guard(&f.state);
+        // grant binds: the agent's token is granted member, its person is admin all round.
+        let by_grant = mcp_tokens::mint(&f.tokens, "g-7", Some("ana"), Level::Member, 1).unwrap();
+        // ceiling binds: the person's agents may get member at most.
+        mcp_tokens::set_person(&f.tokens, "cy", Level::Admin, Level::Member).unwrap();
+        let by_ceiling = mcp_tokens::mint(&f.tokens, "c-7", Some("cy"), Level::Admin, 1).unwrap();
+        // clearance binds: the person may do member only.
+        mcp_tokens::set_person(&f.tokens, "bo", Level::Member, Level::Admin).unwrap();
+        let by_clearance = mcp_tokens::mint(&f.tokens, "k-7", Some("bo"), Level::Admin, 1).unwrap();
+        for (token, name) in [(by_grant, "room-g"), (by_ceiling, "room-c"), (by_clearance, "room-k")] {
+            let (status, message) = outcome(f.addr, &token, "channel.create", json!({ "name": name }));
+            assert_eq!(status, "error", "{message}");
+            assert!(message.contains("needs the admin level"), "{message}");
+        }
+        let store = Store::open(&f.state.join("channels.db")).unwrap();
+        assert!(store.channel_id("room-g").is_err() && store.channel_id("room-c").is_err() && store.channel_id("room-k").is_err(), "no channel was created");
+    }
+
+    /// The ceiling is read on every request: lowering it cuts the agent's next call.
+    #[test]
+    fn lowering_a_ceiling_cuts_the_agent_on_its_next_request() {
+        let f = fixture("ceiling");
+        let _g = env_guard(&f.state);
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        assert_eq!(outcome(f.addr, &token, "channel.create", json!({ "name": "room-1" })).0, "ok");
+        mcp_tokens::set_person(&f.tokens, "ana", Level::Admin, Level::Member).unwrap();
+        let (status, message) = outcome(f.addr, &token, "channel.create", json!({ "name": "room-2" }));
+        assert_eq!(status, "error", "{message}");
+        assert_eq!(outcome(f.addr, &token, "channel.post", json!({ "channel": "general", "text": "still member" })).0, "ok");
+        mcp_tokens::set_person(&f.tokens, "ana", Level::Admin, Level::ReadOnly).unwrap();
+        let (status, message) = outcome(f.addr, &token, "channel.post", json!({ "channel": "general", "text": "no more" }));
+        assert_eq!(status, "error", "{message}");
+        assert!(message.contains("needs the member level"), "{message}");
+        assert_eq!(outcome(f.addr, &token, "channel.read", json!({ "channel": "general" })).0, "ok");
+    }
+
+    /// A token minted before levels existed: its file has no grant and no person
+    /// record, so it reads and cannot post.
+    #[test]
+    fn a_token_minted_before_levels_can_read_and_cannot_post() {
+        let f = fixture("old");
+        let _g = env_guard(&f.state);
+        let token = "old-token-text";
+        std::fs::write(
+            &f.tokens,
+            format!(
+                r#"{{"tokens":[{{"id":"claude-7","person":"ana","kind":"agent","hash":"{}","created":1}}]}}"#,
+                mcp_tokens::hash_of(token)
+            ),
+        )
+        .unwrap();
+        assert_eq!(outcome(f.addr, token, "channel.read", json!({ "channel": "general" })).0, "ok");
+        let (status, message) = outcome(f.addr, token, "channel.post", json!({ "channel": "general", "text": "nope" }));
+        assert_eq!(status, "error", "{message}");
+    }
+
+    /// A person's token acts at the person's clearance; the agent ceiling does not bind it.
+    #[test]
+    fn a_person_token_acts_at_the_persons_clearance() {
+        let f = fixture("clearance");
+        let _g = env_guard(&f.state);
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        mcp_tokens::set_person(&f.tokens, "ana", Level::ReadOnly, Level::Admin).unwrap();
+        let (status, message) = outcome(f.addr, &token, "channel.post", json!({ "channel": "general", "text": "x" }));
+        assert_eq!(status, "error", "{message}");
+        assert!(message.contains("holds read-only"), "{message}");
+        mcp_tokens::set_person(&f.tokens, "ana", Level::Member, Level::ReadOnly).unwrap();
+        assert_eq!(outcome(f.addr, &token, "channel.post", json!({ "channel": "general", "text": "y" })).0, "ok");
+    }
+
+    /// `channel.seen` is read-only: a read-only token moves its own cursor.
+    #[test]
+    fn seen_works_at_read_only() {
+        let f = fixture("seen");
+        let _g = env_guard(&f.state);
+        let poster = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        assert_eq!(outcome(f.addr, &poster, "channel.post", json!({ "channel": "general", "text": "one" })).0, "ok");
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::ReadOnly, 1).unwrap();
+        assert_eq!(outcome(f.addr, &token, "channel.seen", json!({ "channel": "general", "number": 1 })).0, "ok");
+    }
+
+    /// A caller holding `PER_CALLER` calls in flight is refused with a 503 until one returns.
+    #[test]
+    fn a_ninth_call_in_flight_for_one_token_is_503() {
+        let f = fixture("cap");
+        let _g = env_guard(&f.state);
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        let waiters: Vec<_> = (0..PER_CALLER)
+            .map(|_| {
+                let token = token.clone();
+                let addr = f.addr;
+                std::thread::spawn(move || call(addr, &token, "channel.wait", json!({ "timeout": 3 })))
+            })
+            .collect();
+        let started = Instant::now();
+        while f.shared.busy.lock().unwrap().get("claude-7").copied().unwrap_or(0) < PER_CALLER {
+            assert!(started.elapsed() < Duration::from_secs(10), "the eight calls never went in flight");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let (status, _, _) = post(
+            f.addr,
+            Some(&token),
+            "",
+            &json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "channel.list", "arguments": {} } }),
+        );
+        assert_eq!(status, 503);
+        for w in waiters {
+            assert_eq!(w.join().unwrap()["status"], "ok");
+        }
+        assert_eq!(outcome(f.addr, &token, "channel.list", json!({})).0, "ok", "a slot is free again");
+    }
+
 }

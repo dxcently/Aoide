@@ -35,7 +35,8 @@ crate; beyond that no `aoide-*` crate sits beneath it, and every other
   (empty = the command's doors). `Command::opens(door)` is the predicate.
   `Command` also carries the marks `approves` and `launches`, which the
   desktop app's floor reads through `schema --json`; `Command::check` never
-  reads them. `Command` declares `kind` (the object a command is about) and
+  reads them. `Command` declares `level` (the lowest net caller level, default
+  admin), and `Command::check` does read it: `level` is a gate, not a mark. `Command` declares `kind` (the object a command is about) and
   `verb` (`list`, `show`, `watch`, `act`, `serve`, or `none`), each checked
   against `KINDS`/`VERBS`. `serve`: the command runs until something ends it and
   is not a stream of records (that is `watch`). A new long-runner declares it. A
@@ -89,10 +90,13 @@ crate; beyond that no `aoide-*` crate sits beneath it, and every other
   `ground` (`pub use ground::<module>`), so every `aoide_protocol::<module>`
   path still resolves. What each holds, and what an edit there must keep, is
   in `crates/ground`.
-- `caller` — the network caller: `NetCaller` (`agent`, `person`, `kind`) and
-  `with_net_caller`, which sets it for one dispatch on this thread and clears it
-  after, also after a panic. `aoide-channels`' `caller()` reads it first. Nothing
-  else reads it.
+- `caller` — the network caller: `NetCaller` (`agent`, `person`, `kind`, and the
+  three levels `grant`, `ceiling`, `clearance`) and `with_net_caller`, which sets
+  it for one dispatch on this thread and clears it after, also after a panic.
+  `Level` is the three-step order (`read-only < member < admin`), and
+  `NetCaller::level()` is the one place the three layers meet. Three readers
+  read the slot: `aoide-channels`' `caller()`, the CLI's audit line, and the
+  gate in `Command::check`.
 - `output` — `Outcome` + exit codes, the generic envelope every command
   returns; also the taught-error shape (`Outcome::refuse`, `Kind`, `Fix`,
   `io_cause`/`serde_cause`) and the text render of `why`/`fix` and of an
@@ -106,9 +110,11 @@ crate; beyond that no `aoide-*` crate sits beneath it, and every other
   cleanly instead of erroring "missing field."
 - `audit` — `append_audit`/`audit`/`Door`/`EventClass`/`audit_log_path`, the one
   audit log both doors write through (root `AGENTS.md` house rule 6). `Door` has
-  four callers (`Cli`, `Daemon`, `Mcp`, `A2a`) and one closed door, `Pair`: a
-  far call a pair partner made, forwarded through its own link (gate-design.md
-  §2.3). `Pair` approves nothing (`Door::can_approve`), no command declares it,
+  four callers (`Cli`, `Daemon`, `Mcp`, `A2a`), the net door `Net` (a call that
+  arrived over the HTTP server with a token; it always carries a `NetCaller`),
+  and one closed door, `Pair`: a far call a pair partner made, forwarded through
+  its own link (gate-design.md §2.3). `Pair` and `Net` approve nothing
+  (`Door::can_approve`), no command declares `Pair`,
   so `Command::check` refuses every command on it, and its audit line reads
   `pair`. `EventClass::Secret` (Workstream SECRETS, P-V2) is the secrets
   broker's name-only mirror (secret name, consumer, granted/denied — never a

@@ -439,6 +439,7 @@ mod tests {
             "mail.serve",
             "mail.show",
             "make",
+            "mcp.person.set",
             "mcp.serve",
             "mcp.token.add",
             "mcp.token.list",
@@ -757,6 +758,74 @@ mod tests {
         assert_eq!(got, expected, "MCP-open set drifted from the golden snapshot");
     }
 
+    /// Golden snapshot: the commands the net door opens, and the level each
+    /// needs (`level`, protocol/src/registry.rs). Every net-open command is a
+    /// channel command; a command the door does not open is not listed.
+    #[test]
+    fn net_open_levels_match_the_golden_snapshot() {
+        let r = crate::commands::all();
+        let mut got: Vec<String> = r
+            .commands()
+            .filter(|c| c.opens(aoide_protocol::audit::Door::Net))
+            .map(|c| format!("{} {}", c.dotted(), c.level.as_str()))
+            .collect();
+        got.sort();
+        let expected = [
+            "channel.add admin",
+            "channel.create admin",
+            "channel.list read-only",
+            "channel.pin member",
+            "channel.pins read-only",
+            "channel.post member",
+            "channel.read read-only",
+            "channel.seen read-only",
+            "channel.unpin admin",
+            "channel.unread read-only",
+            "channel.wait read-only",
+        ];
+        assert_eq!(got, expected, "net-open set drifted from the golden snapshot");
+    }
+
+    #[test]
+    fn every_net_open_command_is_an_implemented_channel_command() {
+        let r = crate::commands::all();
+        for c in r.commands().filter(|c| c.opens(aoide_protocol::audit::Door::Net)) {
+            assert!(c.implemented, "`{}` is a stub", c.dotted());
+            assert_eq!(c.kind, "channel", "`{}` is not a channel command", c.dotted());
+        }
+    }
+
+    /// Every token command is the terminal's alone: a token cannot mint or
+    /// remove a token, or set a level.
+    #[test]
+    fn token_commands_answer_the_terminal_only() {
+        let r = crate::commands::all();
+        let tokens: Vec<_> = r.commands().filter(|c| c.kind == "token").collect();
+        assert!(tokens.len() >= 4, "the token commands are registered");
+        for c in tokens {
+            assert_eq!(c.doors, &[aoide_protocol::audit::Door::Cli], "`{}` opens more than the terminal", c.dotted());
+        }
+    }
+
+    /// The write verbs stay closed to stdio and open only to the net door's
+    /// admin: a stdio caller is refused by name, before the handler runs.
+    #[test]
+    fn channel_create_add_and_unpin_stay_closed_to_stdio() {
+        use aoide_protocol::audit::Door;
+        let r = crate::commands::all();
+        for path in [["channel", "create"], ["channel", "add"], ["channel", "unpin"]] {
+            let c = r.commands().find(|c| c.path == path).unwrap();
+            let inv = aoide_protocol::Invocation {
+                path: path.iter().map(|s| s.to_string()).collect(),
+                args: vec![],
+                flags: Default::default(),
+                door: Door::Mcp,
+            };
+            let o = c.invoke("aoide", &inv);
+            assert!(o.message.contains("is not open to the mcp door"), "{}: {}", c.dotted(), o.message);
+        }
+    }
+
     /// Golden snapshot: the verbs that approve or deny a hold, re-parent,
     /// answer for a person or type into a session, or reach a check that
     /// refuses a door that cannot approve (`approves` in
@@ -911,6 +980,7 @@ mod tests {
             "mail.serve none serve",
             "mail.show letter show",
             "make none none",
+            "mcp.person.set token act",
             "mcp.serve none serve",
             "mcp.token.add token act",
             "mcp.token.list token list",

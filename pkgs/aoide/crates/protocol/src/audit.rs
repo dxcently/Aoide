@@ -164,6 +164,9 @@ pub enum Door {
     /// A far call a pair partner made, forwarded through its own link
     /// (gate-design.md §2.3).
     Pair,
+    /// A call that arrived over the HTTP server with a token: an agent's MCP
+    /// call or a person's browser call; it always carries a `NetCaller`.
+    Net,
 }
 
 impl Door {
@@ -180,11 +183,11 @@ impl Door {
     /// any other MCP send parks. Exhaustive on purpose, so a new door has to be
     /// decided here rather than inherit an answer. `Pair` (a far call a pair
     /// partner made) cannot either: the partner is not a decider at this box's
-    /// terminal.
+    /// terminal. `Net` cannot either: a token is no terminal, whatever its level.
     pub fn can_approve(self) -> bool {
         match self {
             Door::Cli | Door::Daemon => true,
-            Door::Mcp | Door::A2a | Door::Pair => false,
+            Door::Mcp | Door::A2a | Door::Pair | Door::Net => false,
         }
     }
 }
@@ -362,6 +365,7 @@ mod tests {
         assert!(Door::Cli.can_approve());
         assert!(Door::Daemon.can_approve());
         assert!(!Door::Mcp.can_approve());
+        assert!(!Door::Net.can_approve());
         assert!(!Door::A2a.can_approve());
     }
 

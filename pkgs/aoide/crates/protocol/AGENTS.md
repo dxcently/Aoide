@@ -65,7 +65,15 @@
   is added to one: a new door has to be decided there rather than inherit an
   answer. `Door::Pair` is closed: `can_approve` is false and no command declares
   it, and the registry walks in `aoide-cli` and `strillix` assert that no
-  command opens it.
+  command opens it. `Door::Net` is closed to approval the same way.
+- **`level` IS a gate; `approves`, `launches`, `kind` and `verb` are marks.**
+  When a `NetCaller` is set (`caller::net_caller`), `Command::check` refuses a
+  caller whose `NetCaller::level()` is below the command's `level`, before the
+  command's arguments are read. A command's `level` defaults to admin, and a
+  net caller's level is the lowest of its grant, its person's ceiling and its
+  person's clearance (`Level::floor` is read-only, the default of a level held).
+  A call through `Door::Net` with no caller is refused as a fault. The reason
+  and fix text never print the caller's three layers.
 - **`approves`, `launches`, `kind` and `verb` are marks, not gates.**
   `Command::check` does not read them; `kind` and `verb` are checked against
   `KINDS` and `VERBS` by `registry_walk::every_command_has_a_kind`, not by it.

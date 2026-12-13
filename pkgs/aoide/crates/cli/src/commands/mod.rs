@@ -165,7 +165,7 @@ pub fn all() -> Registry {
     aoide_client::charter::register(&mut r); // mesh charter init/sign/accept/reroot — one operator's machines, signed and carried (P-CHARTER, appended newest)
     aoide_conduct::commands::job::register(&mut r); // job add/remove/list/runs — local jobs on systemd user timers (app-plan-v21 §7.2, appended newest)
     aoide_channels::commands::register(&mut r); // channel list/create/add/post/read/unread/seen/wait/pin/unpin/pins — the channels store's command surface (appended newest)
-    aoide_server::commands::register_mcp_tokens(&mut r); // mcp token add/list/remove — the MCP HTTP door's tokens, person-minted (appended newest)
+    aoide_server::commands::register_mcp_tokens(&mut r); // mcp token add/list/remove, mcp person set — the MCP HTTP door's tokens and levels, person-minted (appended newest)
 
     r.arrange(LAYOUT);
     r

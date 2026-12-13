@@ -15,6 +15,7 @@
 //! functions enumerates commands.
 
 use crate::audit::Door;
+use crate::caller::Level;
 use crate::invocation::Invocation;
 use crate::output::{Fix, Kind, Outcome, Refusal};
 use crate::suggest::{closest, lead};
@@ -238,6 +239,10 @@ pub struct Command {
     /// skipped when it is [`CLI_DOORS`].
     #[serde(skip_serializing_if = "is_cli_doors")]
     pub doors: &'static [Door],
+    /// The lowest level a network caller needs. Read only when a call carries a
+    /// `NetCaller`. Additive (CONTRACTS.md §3): skipped when `admin`, so absent means admin.
+    #[serde(skip_serializing_if = "Level::is_admin")]
+    pub level: Level,
     /// Reserved for future conditional availability (e.g. env-gated
     /// commands); not yet consulted by `dispatch()`. Defaults to `|| true`.
     #[serde(skip)]
@@ -269,6 +274,7 @@ impl Command {
         section: "",
         handler: blank_handler,
         doors: CLI_DOORS,
+        level: Level::Admin,
         available: || true,
     };
 
@@ -365,8 +371,10 @@ impl Command {
     /// first: required positionals, required flags, `one_of`, `conflicts`,
     /// then `values` (with a did-you-mean). Every refusal is a usage error
     /// (exit 2) naming the item. A command that declares none of the new
-    /// fields and no required positional passes untouched. A stub is never
-    /// checked: it answers 64 whatever it was given.
+    /// fields and no required positional passes untouched. A network caller
+    /// below the command's `level` is refused before anything else but the
+    /// door, whatever door it came by. A stub is never checked: it answers 64
+    /// whatever it was given.
     pub fn check(&self, bin: &str, inv: &mut Invocation) -> Result<(), Refusal> {
         let me = format!("{bin} {}", self.path.join(" "));
         let door = format!("{:?}", inv.door).to_lowercase();
@@ -388,6 +396,29 @@ impl Command {
                     Fix::Run(self.fix_line(bin, inv)),
                 ));
             }
+        }
+        let net = crate::caller::net_caller();
+        if inv.door == Door::Net && net.is_none() {
+            return Err(Refusal::new(
+                Kind::Refused,
+                format!("`{me}` came through the net door with no caller"),
+                "the net door names its caller before it dispatches, and this call named none",
+                Fix::None("this is a fault in the server, not in the call"),
+            ));
+        }
+        if let Some(net) = net.filter(|n| n.level() < self.level) {
+            return Err(Refusal::new(
+                Kind::Refused,
+                format!(
+                    "`{}` needs the {} level; `{}` holds {}",
+                    self.dotted(),
+                    self.level.as_str(),
+                    crate::untrusted::visible(&net.agent),
+                    net.level().as_str()
+                ),
+                "an admin sets each level: a person's clearance, and for an agent the lowest of its token's grant, its person's agent ceiling and that clearance",
+                Fix::None("ask an admin to raise it with `aoide mcp person set`, or to mint a token with a higher --grant"),
+            ));
         }
         if !self.implemented {
             return Ok(());
@@ -449,7 +480,7 @@ impl Command {
                     .copied()
                     .filter(|n| self.flag(n).is_none_or(|f| f.doors.is_empty() || f.doors.contains(&inv.door)))
                     .collect();
-                if inv.door == Door::Mcp {
+                if matches!(inv.door, Door::Mcp | Door::Net) {
                     let Some(first) = open.first() else { continue };
                     let names: Vec<String> = open.iter().map(|n| format!("--{n}")).collect();
                     let parts: Vec<String> = open
@@ -822,6 +853,7 @@ pub use crate::{arg, cmd, flag};
 mod tests {
     use super::*;
     use crate::audit::Door;
+    use crate::caller::{with_net_caller, Level, NetCaller, NetKind};
     use crate::output::Status;
     use std::collections::BTreeMap;
 
@@ -1121,6 +1153,73 @@ mod tests {
             assert_eq!(o.status, Status::Ok, "{door:?}");
             assert!(took(&RAN), "{door:?} runs the handler");
         }
+    }
+
+    fn net(grant: Level) -> NetCaller {
+        NetCaller { agent: "claude-7".into(), person: "ana".into(), kind: NetKind::Agent, grant, ceiling: Level::Admin, clearance: Level::Admin }
+    }
+
+    #[test]
+    fn a_net_caller_below_the_commands_level_is_refused_before_its_arguments() {
+        runner!(RAN, runs);
+        let c = cmd!(
+            path: ["shut", "down"], summary: "Shut.", args: [arg!("name", "string", true, "Whom.")], flags: [],
+            gated: false, implemented: true, handler: runs, doors: &[Door::Cli, Door::Net], level: Level::Admin
+        );
+        let o = with_net_caller(net(Level::Member), || c.invoke("aoide", &at(Door::Net, &["shut", "down"], &[])));
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(o.message.contains("needs the admin level"), "{}", o.message);
+        assert!(o.message.contains("holds member"), "{}", o.message);
+        assert!(!took(&RAN), "the handler must not run");
+    }
+
+    #[test]
+    fn the_net_door_with_no_caller_is_refused() {
+        runner!(RAN, runs);
+        let c = cmd!(path: ["shut", "down"], summary: "Shut.", args: [], flags: [], gated: false, implemented: true, handler: runs, doors: &[Door::Net]);
+        let o = c.invoke("aoide", &at(Door::Net, &["shut", "down"], &[]));
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(o.message.contains("came through the net door with no caller"), "{}", o.message);
+        assert!(!took(&RAN));
+    }
+
+    #[test]
+    fn a_command_that_declares_no_level_needs_admin() {
+        runner!(RAN, runs);
+        let c = cmd!(path: ["shut", "down"], summary: "Shut.", args: [], flags: [], gated: false, implemented: true, handler: runs, doors: &[Door::Net]);
+        assert_eq!(c.level, Level::Admin);
+        let o = with_net_caller(net(Level::Member), || c.invoke("aoide", &at(Door::Net, &["shut", "down"], &[])));
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(!took(&RAN));
+        let o = with_net_caller(net(Level::Admin), || c.invoke("aoide", &at(Door::Net, &["shut", "down"], &[])));
+        assert_eq!(o.status, Status::Ok, "{o:?}");
+        assert!(took(&RAN));
+    }
+
+    #[test]
+    fn the_level_is_checked_under_any_door_when_a_net_caller_is_set() {
+        runner!(RAN, runs);
+        let c = cmd!(path: ["shut", "down"], summary: "Shut.", args: [], flags: [], gated: false, implemented: true, handler: runs, level: Level::Member);
+        let o = with_net_caller(net(Level::ReadOnly), || c.invoke("aoide", &at(Door::Cli, &["shut", "down"], &[])));
+        assert_eq!(o.status, Status::Error, "{o:?}");
+        assert!(o.message.contains("needs the member level"), "{}", o.message);
+        assert!(!took(&RAN));
+    }
+
+    #[test]
+    fn no_net_caller_means_no_level_check() {
+        runner!(RAN, runs);
+        let c = cmd!(path: ["shut", "down"], summary: "Shut.", args: [], flags: [], gated: false, implemented: true, handler: runs, level: Level::Admin);
+        assert_eq!(c.invoke("aoide", &at(Door::Cli, &["shut", "down"], &[])).status, Status::Ok);
+        assert!(took(&RAN));
+    }
+
+    #[test]
+    fn level_is_absent_from_the_schema_at_admin_and_named_otherwise() {
+        let admin = cmd!(path: ["a"], summary: "A.", args: [], flags: [], gated: false, implemented: true, handler: noop);
+        assert!(serde_json::to_value(&admin).unwrap().get("level").is_none());
+        let member = cmd!(path: ["a"], summary: "A.", args: [], flags: [], gated: false, implemented: true, handler: noop, level: Level::Member);
+        assert_eq!(serde_json::to_value(&member).unwrap()["level"], "member");
     }
 
     #[test]

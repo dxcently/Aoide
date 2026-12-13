@@ -506,9 +506,23 @@ mod tests {
     /// person's own token names the person once; no network caller, no prefix.
     #[test]
     fn a_network_call_is_prefixed_with_its_agent_and_person() {
-        use aoide_protocol::caller::{NetCaller, NetKind};
-        let agent = NetCaller { agent: "claude-7".into(), person: "ana".into(), kind: NetKind::Agent };
-        let person = NetCaller { agent: "ana".into(), person: "ana".into(), kind: NetKind::Person };
+        use aoide_protocol::caller::{Level, NetCaller, NetKind};
+        let agent = NetCaller {
+            agent: "claude-7".into(),
+            person: "ana".into(),
+            kind: NetKind::Agent,
+            grant: Level::Admin,
+            ceiling: Level::Admin,
+            clearance: Level::Admin,
+        };
+        let person = NetCaller {
+            agent: "ana".into(),
+            person: "ana".into(),
+            kind: NetKind::Person,
+            grant: Level::ReadOnly,
+            ceiling: Level::ReadOnly,
+            clearance: Level::Admin,
+        };
         assert_eq!(net_prefix(Some(&agent)), "[claude-7 for ana] ");
         assert_eq!(net_prefix(Some(&person)), "[ana] ");
         assert_eq!(net_prefix(None), "");
