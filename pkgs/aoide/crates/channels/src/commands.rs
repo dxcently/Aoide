@@ -263,7 +263,7 @@ fn run(inv: &Invocation, f: fn(&Who, &Store, &Invocation) -> Outcome) -> Outcome
     let who = caller();
     match open() {
         Ok(store) => f(&who, &store, inv),
-        Err(e) => refuse_error(inv, &who, &[], inv.args.first().map(String::as_str), &e),
+        Err(e) => refuse_error(inv, &[], inv.args.first().map(String::as_str), &e),
     }
 }
 
@@ -274,12 +274,12 @@ fn fail(store: &Store, who: &Who, inv: &Invocation, e: Error) -> Outcome {
         .channels(&who.id)
         .map(|chans| chans.into_iter().filter(|c| !c.dm).map(|c| c.name).collect())
         .unwrap_or_default();
-    refuse_error(inv, who, &names, inv.args.first().map(String::as_str), &e)
+    refuse_error(inv, &names, inv.args.first().map(String::as_str), &e)
 }
 
 /// The taught-error shape (`crates/AGENTS.md`): what, why, fix. A database
 /// error keeps its raw text in `data.detail` and never in the message.
-fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&str>, e: &Error) -> Outcome {
+fn refuse_error(inv: &Invocation, names: &[String], channel: Option<&str>, e: &Error) -> Outcome {
     let cmd = inv.dotted();
     let ch = visible(channel.unwrap_or("<channel>"));
     let list = || Fix::Run("aoide channel list".to_string());
@@ -289,7 +289,7 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
             RefusalKind::Usage,
             e.to_string(),
             "the text is blank once spaces are trimmed",
-            Fix::Run("aoide channel post <channel> <text>".to_string()),
+            Fix::None("type a message with text in it"),
         ),
         Error::TooLong => Outcome::refuse(
             cmd,
@@ -303,7 +303,7 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
             RefusalKind::Usage,
             "A channel name cannot hold `:`.",
             "`id:<n>` addresses a channel by its id",
-            Fix::Run(format!("aoide channel create {}", visible(&channel.unwrap_or("").replace(':', "-")))),
+            Fix::None("pick a name without a colon"),
         ),
         Error::NoChannel if id_of(channel.unwrap_or("")).is_some() => Outcome::refuse(
             cmd,
@@ -329,14 +329,14 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
             RefusalKind::Refused,
             format!("No message with that number in `{ch}`."),
             "the message does not exist in this channel",
-            Fix::Run(format!("aoide channel read {ch}")),
+            Fix::None("read the channel to find a message number that exists"),
         ),
         Error::NotMember => Outcome::refuse(
             cmd,
             RefusalKind::Refused,
             format!("You are not a member of `{ch}`."),
             "only members can read or post",
-            Fix::Run(format!("aoide channel add {ch} {}", visible(&who.id))),
+            Fix::None("ask the channel's creator to add you"),
         ),
         Error::CannotRead => Outcome::refuse(
             cmd,
@@ -350,7 +350,7 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
             RefusalKind::Refused,
             format!("You may not post in `{ch}`."),
             "your membership is read-only",
-            Fix::Run(format!("aoide channel add {ch} {}", visible(&who.id))),
+            Fix::None("ask the channel's creator to add you with post"),
         ),
         Error::NotAllowed => Outcome::refuse(
             cmd,
@@ -364,7 +364,7 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
             RefusalKind::Refused,
             format!("No member `{}` in a channel you can post in.", visible(channel.unwrap_or("<member>"))),
             "a direct channel opens only with someone you share a channel with",
-            Fix::Run("aoide channel members <channel>".to_string()),
+            Fix::None("pick a member of a channel you share, as channel members lists them"),
         ),
         Error::NameTaken => Outcome::refuse(
             cmd,
@@ -401,16 +401,20 @@ fn int_flag(inv: &Invocation, name: &str) -> Result<Option<i64>, Outcome> {
                 RefusalKind::Usage,
                 format!("`--{name}` takes a whole number, not `{}`.", visible(value)),
                 "the flag is a position or a count",
-                Fix::Run(format!("aoide {} --{name} <number>", inv.path.join(" "))),
+                Fix::None("give the flag a whole number"),
             )
         }),
     }
 }
 
-/// `n` of an `id:<n>` address, when the rest parses as a base-10 integer; any
-/// other text is a channel name.
+/// `n` of an `id:<n>` address, when the rest is one or more ASCII digits; any
+/// other text (a sign, a space, an overflow) is a channel name.
 fn id_of(name: &str) -> Option<i64> {
-    name.strip_prefix("id:")?.parse().ok()
+    let digits = name.strip_prefix("id:")?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 fn channel_of(store: &Store, who: &Who, inv: &Invocation) -> Result<(i64, String), Error> {
@@ -658,7 +662,7 @@ fn dm_refusal(inv: &Invocation, who: &Who, other: &str, e: &Error) -> Outcome {
             "a direct channel between two people's agents has no person in it",
             Fix::None("ask your person to open it"),
         ),
-        _ => refuse_error(inv, who, &[], Some(other), e),
+        _ => refuse_error(inv, &[], Some(other), e),
     }
 }
 
@@ -689,7 +693,7 @@ fn search(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
             Outcome::ok(inv.dotted(), format!("{n} message{plural} matching{more}"))
                 .with_data(json!({ "messages": msgs, "next": next }))
         }
-        Err(e) => refuse_error(inv, who, &[], None, &e),
+        Err(e) => refuse_error(inv, &[], None, &e),
     }
 }
 
@@ -889,7 +893,6 @@ mod tests {
     fn a_failed_database_error_keeps_its_raw_text_out_of_the_message() {
         let out = refuse_error(
             &inv(&["channel", "post"], &["general", "hi"], &[]),
-            &who("bo"),
             &[],
             Some("general"),
             &Error::Db("disk I/O error".into()),
@@ -936,12 +939,12 @@ mod tests {
     #[test]
     fn create_with_a_colon_is_a_usage_refusal_whose_fix_has_no_colon() {
         let s = store();
-        let out = create(&who("ana"), &s, &inv(&["channel", "create"], &["ops:team"], &[]));
+        let out = create(&who("ana"), &s, &inv(&["channel", "create"], &["a:b; x|y"], &[]));
         assert_eq!(out.status, Status::Usage);
         assert_eq!(refusal_kind(&out), "usage");
-        let fix = out.data.as_ref().unwrap()["refusal"]["fix"]["run"].as_str().unwrap().to_string();
-        assert_eq!(fix, "aoide channel create ops-team");
-        assert!(!fix.contains(':'), "{fix}");
+        let fix = &out.data.as_ref().unwrap()["refusal"]["fix"];
+        assert!(fix.get("run").is_none(), "a fix that names the caller's text is a sentence: {fix}");
+        assert_eq!(fix["none"], "pick a name without a colon");
     }
 
     #[test]
@@ -1018,8 +1021,9 @@ mod tests {
         let stranger = dm(&who("ana"), &s, &inv(&["channel", "dm"], &["cy"], &[]));
         assert_eq!(refusal_kind(&stranger), "refused");
         assert!(stranger.message_str().contains("No member `cy`"), "{}", stranger.message_str());
-        let fix = stranger.data.as_ref().unwrap()["refusal"]["fix"]["run"].as_str().unwrap();
-        assert_eq!(fix, "aoide channel members <channel>");
+        let fix = &stranger.data.as_ref().unwrap()["refusal"]["fix"];
+        assert!(fix.get("run").is_none(), "{fix}");
+        assert_eq!(fix["none"], "pick a member of a channel you share, as channel members lists them");
 
         let agents = dm(&agent("ana-bot", "ana"), &s, &inv(&["channel", "dm"], &["bo-bot"], &[]));
         assert_eq!(refusal_kind(&agents), "refused");
@@ -1075,8 +1079,9 @@ mod tests {
         assert_eq!(out.status, Status::Usage);
         assert_eq!(refusal_kind(&out), "usage");
         assert!(out.message_str().contains("`--before` takes a whole number, not `soon`."), "{}", out.message_str());
-        let fix = out.data.as_ref().unwrap()["refusal"]["fix"]["run"].as_str().unwrap();
-        assert_eq!(fix, "aoide channel search --before <number>");
+        let fix = &out.data.as_ref().unwrap()["refusal"]["fix"];
+        assert!(fix.get("run").is_none(), "{fix}");
+        assert_eq!(fix["none"], "give the flag a whole number");
     }
 
     #[test]
@@ -1086,5 +1091,104 @@ mod tests {
         let i = inv(&["channel", "search"], &["  "], &[]);
         let out = r.get(&i.path).expect("channel search is registered").invoke("aoide", &i);
         assert_eq!(out.status, Status::Usage, "{out:?}");
+    }
+
+    #[test]
+    fn id_takes_digits_only_and_anything_else_is_a_name() {
+        let s = store();
+        with_general(&s);
+        for name in ["id:+5", "id:-1", "id:99999999999999999999", "id: 5", "id:"] {
+            let out = post(&who("ana"), &s, &inv(&["channel", "post"], &[name, "hi"], &[]));
+            assert_eq!(out.status_str(), "error", "{name}");
+            assert!(out.message_str().starts_with(&format!("No channel named `{name}`.")), "{}", out.message_str());
+        }
+    }
+
+    #[test]
+    fn id_with_leading_zeros_addresses_that_channel() {
+        let s = store();
+        for n in 1..=5 {
+            s.create_channel(&who("ana"), &format!("c{n}"), "").unwrap();
+        }
+        let out = post(&who("ana"), &s, &inv(&["channel", "post"], &["id:05", "hi"], &[]));
+        out.outcome_ok();
+        assert_eq!(out.data.as_ref().unwrap()["channel"], 5);
+    }
+
+    #[test]
+    fn a_stored_name_id_n_is_reached_only_by_its_own_id() {
+        let dir = std::env::temp_dir().join(format!("aoide-channels-w3abf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("channels.db");
+        {
+            let s = Store::open(&path).unwrap();
+            s.create_channel(&who("ana"), "general", "").unwrap();
+        }
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .execute("INSERT INTO channels (name, topic, dm, creator) VALUES ('id:5', '', 0, 'ana')", [])
+            .unwrap();
+        let s = Store::open(&path).unwrap();
+        let own = s.channel_id("id:5").unwrap();
+        assert_ne!(own, 5, "the point is a name that is not its own id");
+        s.add_member(own, "ana", &who("bo"), true, true).unwrap();
+        let by_name = post(&who("bo"), &s, &inv(&["channel", "post"], &["id:5", "hi"], &[]));
+        assert_eq!(by_name.status_str(), "error");
+        assert!(by_name.message_str().contains("among yours"), "{}", by_name.message_str());
+        let own_addr = format!("id:{own}");
+        post(&who("bo"), &s, &inv(&["channel", "post"], &[own_addr.as_str(), "hi"], &[])).outcome_ok();
+    }
+
+    /// Digits taken out, so an id and an absent id compare as the same probe.
+    fn undigited(out: &Outcome) -> (String, String, String) {
+        let strip = |s: &str| s.chars().filter(|c| !c.is_ascii_digit()).collect::<String>();
+        (
+            format!("{:?}", out.status),
+            strip(&out.message),
+            strip(&serde_json::to_string(&out.data).unwrap()),
+        )
+    }
+
+    #[test]
+    fn an_id_of_a_channel_you_are_not_in_answers_as_an_absent_id_for_every_command() {
+        let s = store();
+        with_general(&s);
+        let real = format!("id:{}", s.channel_id("general").unwrap());
+        let absent = "id:999";
+        type Handler = fn(&Who, &Store, &Invocation) -> Outcome;
+        let cases: Vec<(&str, Handler, Vec<&str>)> = vec![
+            ("add", add as Handler, vec!["dan"]),
+            ("post", post as Handler, vec!["hi"]),
+            ("read", read as Handler, vec![]),
+            ("seen", seen as Handler, vec!["1"]),
+            ("pin", pin as Handler, vec!["42"]),
+            ("unpin", unpin as Handler, vec!["42"]),
+            ("pins", pins as Handler, vec![]),
+            ("members", members as Handler, vec![]),
+        ];
+        for (name, handler, rest) in cases {
+            let path = ["channel", name];
+            let with = |addr: &str| {
+                let mut args = vec![addr];
+                args.extend(rest.iter().copied());
+                inv(&path, &args, &[])
+            };
+            let stranger = handler(&who("cy"), &s, &with(real.as_str()));
+            let gone = handler(&who("cy"), &s, &with(absent));
+            assert_eq!(undigited(&stranger), undigited(&gone), "{name}: a stranger's id must look absent");
+            let member = handler(&who("ana"), &s, &with(real.as_str()));
+            assert_eq!(member.status_str(), "ok", "{name}: the creator reaches the channel by its id: {}", member.message_str());
+        }
+    }
+
+    #[test]
+    fn add_to_a_dm_by_one_of_its_members_is_refused_and_the_dm_keeps_two() {
+        let s = store();
+        let d = s.dm(&who("ana"), &who("bo")).unwrap();
+        let addr = format!("id:{d}");
+        let out = add(&who("ana"), &s, &inv(&["channel", "add"], &[addr.as_str(), "cy"], &[]));
+        assert_eq!(out.status_str(), "error");
+        assert_eq!(s.members(d, "ana").unwrap().len(), 2);
     }
 }

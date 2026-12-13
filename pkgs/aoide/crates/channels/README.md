@@ -57,9 +57,11 @@ Everything lives in one SQLite file, `<state dir>/channels.db`, opened with
 `Store::open` (WAL mode, a five second busy timeout) or
 `Store::open_in_memory`. A `Store` holds one connection behind a `Mutex`, and
 a `Condvar` that `post` signals after each commit. Several processes may open
-the file: `post` takes the write lock before it numbers a message, and `wait`
-re-reads the file every 250 ms, so a post from another process is seen within
-that bound. The commands open the file once per invocation. Cursors, unread
+the file. Every writer that reads before it writes (`post`, `dm`,
+`add_member`, `remove_member`, `remove_message`, `pin`, `unpin`) takes the
+write lock first, so a read-then-write never fails on a lock held by another
+process. `wait` re-reads the file every 250 ms, so a post from another process
+is seen within that bound. The commands open the file once per invocation. Cursors, unread
 counts and mentions are plain queries over the message, member and mention
 tables, so no state is kept outside the file.
 

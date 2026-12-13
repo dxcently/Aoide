@@ -573,6 +573,48 @@ fn r15_peer_refuses_yourself() {
     assert_eq!(s.peer(&who("bo"), "bo"), Err(Error::NotAllowed));
 }
 
+/// A store on a file, for the tests that write a member row by hand.
+fn file_store(tag: &str) -> (Store, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("aoide-channels-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("channels.db");
+    (Store::open(&path).unwrap(), path)
+}
+
+fn raw(path: &std::path::Path, sql: &str) {
+    rusqlite::Connection::open(path).unwrap().execute(sql, []).unwrap();
+}
+
+#[test]
+fn r15_peer_reads_every_row_of_the_other_member() {
+    let (s, _) = file_store("r15-rows");
+    let general = s.create_channel(&who("ana"), "general", "").unwrap();
+    let other = s.create_channel(&who("ana"), "other", "").unwrap();
+    let bot = agent("ana-bot", "ana");
+    for c in [general, other] {
+        s.add_member(c, "ana", &bot, true, true).unwrap();
+    }
+    s.add_member(general, "ana", &who("x"), true, true).unwrap();
+    s.add_member(other, "ana", &agent("x", "bo"), true, true).unwrap();
+    s.add_member(general, "ana", &who("y"), true, true).unwrap();
+    s.add_member(other, "ana", &agent("y", "ana"), true, true).unwrap();
+
+    assert_eq!(s.peer(&bot, "x"), Err(Error::NotAllowed), "x is another person's agent in another channel");
+    assert_eq!(s.peer(&bot, "y").unwrap(), agent("y", "ana"), "the same person's agent is reached, and its row wins");
+}
+
+#[test]
+fn r15_a_row_with_an_unknown_kind_counts_as_an_agent() {
+    let (s, path) = file_store("r15-kind");
+    let general = s.create_channel(&who("ana"), "general", "").unwrap();
+    s.add_member(general, "ana", &agent("ana-bot", "ana"), true, true).unwrap();
+    s.add_member(general, "ana", &who("z"), true, true).unwrap();
+    raw(&path, "UPDATE members SET kind = 'robot', person = 'bo' WHERE id = 'z'");
+    assert_eq!(s.peer(&agent("ana-bot", "ana"), "z"), Err(Error::NotAllowed));
+    assert_eq!(s.peer(&who("ana"), "z").unwrap().kind, Kind::Agent, "a person reads the unknown kind as an agent");
+}
+
 #[test]
 fn r13_a_stored_name_with_a_colon_still_resolves_by_name() {
     let dir = std::env::temp_dir().join(format!("aoide-channels-r13-{}", std::process::id()));

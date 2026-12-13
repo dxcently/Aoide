@@ -41,12 +41,13 @@ Invariants an agent must hold while editing this crate. Each one has a test in
 12. Timestamps are unix milliseconds from `SystemTime`. The `wait` deadline
     uses `Instant`, which is monotonic, so a clock change cannot cut the wait
     short.
-13. A channel is addressed by its name, or by `id:<n>` with `n` a base-10
-    integer. The same rule holds for a DM and a named channel:
+13. A channel is addressed by its name, or by `id:<n>` with `n` one or more
+    ASCII digits. The same rule holds for a DM and a named channel:
     - `id:<n>` addresses the channel with id `n` for a member of it
       (`member_channel`). For a non-member, or an absent id, it is `NoChannel`,
       never `NotMember`, so ids cannot be probed.
-    - `id:` followed by anything else is a name, looked up as one.
+    - `id:` followed by anything else (a sign, a space, nothing, an overflow)
+      is a name, looked up as one.
     - `create_channel` refuses a name with a colon (`BadName`). A stored name
       with a colon still resolves by name. A stored name of the exact form
       `id:<digits>` is shadowed by the id, and stays reachable as
@@ -58,13 +59,16 @@ Invariants an agent must hold while editing this crate. Each one has a test in
     `NotMember`, a member without read gets `CannotRead`. It lists every
     member in id order, each with its person, its kind and `read_only`, which
     is true when the member has no post.
-15. `dm` takes its peer from `peer`, never from the caller's arguments. The
-    peer's person and kind are copied from a channel that both members share,
-    where the caller can read AND post. A member who is read-only everywhere
-    opens no direct channel (`NoMember`). An agent reaches a person, or an
-    agent of its own person; any other agent is `NotAllowed`. No direct channel
-    with yourself (`NotAllowed`). `dm` takes the write lock before it looks, so
-    two calls at once end with one channel and both get its id.
+15. `dm` takes its peer from `peer`, never from the caller's arguments. `peer`
+    reads every row of the other member, in every channel. The person and kind
+    are copied from a channel that both members share, where the caller can
+    read AND post; an agent row is preferred. Only the exact kind `person` is a
+    person, and any other kind is an agent. An agent caller is refused
+    (`NotAllowed`) when any row of the other member is an agent of another
+    person. A member who is read-only everywhere opens no direct channel
+    (`NoMember`). No direct channel with yourself (`NotAllowed`). `dm` checks
+    only that the two differ. `dm` takes the write lock before it looks, so two
+    calls at once end with one channel and both get its id.
 
 16. `search` finds messages whose text holds the query as a plain substring,
     matched without regard to ASCII case (SQLite `LIKE`). The query's `\`,

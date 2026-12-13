@@ -70,6 +70,29 @@ fn eight_concurrent_dm_calls_on_two_handles_all_return_the_one_channel() {
 }
 
 #[test]
+fn posts_and_pins_on_two_handles_never_return_a_lock_error() {
+    let path = temp_db("pin");
+    let first = Store::open(&path).unwrap();
+    let c = first.create_channel(&who("ana"), "general", "").unwrap();
+    let second = Store::open(&path).unwrap();
+
+    let poster = thread::spawn(move || {
+        for i in 0..50 {
+            first.post(c, "ana", &format!("p{i}"), None, None).expect("every post returns Ok");
+        }
+    });
+    let pinner = thread::spawn(move || {
+        for i in 0..50 {
+            let reference = format!("ref{i}");
+            second.pin(c, "ana", &reference).expect("every pin returns Ok");
+            second.unpin(c, "ana", &reference).expect("every unpin returns Ok");
+        }
+    });
+    poster.join().unwrap();
+    pinner.join().unwrap();
+}
+
+#[test]
 fn concurrent_posts_from_two_handles_number_without_a_gap_or_a_duplicate() {
     let path = temp_db("numbers");
     let first = Store::open(&path).unwrap();

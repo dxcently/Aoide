@@ -149,6 +149,9 @@ impl Store {
         .map_err(db)
     }
 
+    /// Opens the direct channel of `a` and `b`, or returns the one that exists.
+    /// It checks only that the two differ. The caller decides who may open one:
+    /// `peer` does that, and `commands::dm` calls it first.
     pub fn dm(&self, a: &Who, b: &Who) -> Result<i64> {
         if a.id == b.id {
             return Err(Error::NotAllowed);
@@ -186,7 +189,7 @@ impl Store {
 
     pub fn add_member(&self, channel: i64, actor: &str, who: &Who, read: bool, post: bool) -> Result<()> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         let meta = require_channel(&tx, channel)?;
         if meta.dm || meta.creator != actor {
             return Err(Error::NotAllowed);
@@ -197,7 +200,7 @@ impl Store {
 
     pub fn remove_member(&self, channel: i64, actor: &str, member: &str) -> Result<()> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         let meta = require_channel(&tx, channel)?;
         if meta.dm || meta.creator != actor {
             return Err(Error::NotAllowed);
@@ -430,7 +433,7 @@ impl Store {
 
     pub fn remove_message(&self, channel: i64, actor: &str, number: i64) -> Result<()> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         let meta = require_channel(&tx, channel)?;
         let author: String = tx
             .query_row(
@@ -459,7 +462,7 @@ impl Store {
 
     pub fn pin(&self, channel: i64, actor: &str, reference: &str) -> Result<()> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         may_pin(&tx, channel, actor)?;
         tx.execute(
             "INSERT OR IGNORE INTO pins (channel, reference) VALUES (?1, ?2)",
@@ -471,7 +474,7 @@ impl Store {
 
     pub fn unpin(&self, channel: i64, actor: &str, reference: &str) -> Result<()> {
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         may_pin(&tx, channel, actor)?;
         tx.execute(
             "DELETE FROM pins WHERE channel = ?1 AND reference = ?2",
@@ -517,7 +520,9 @@ impl Store {
     }
 
     /// The member `other`, as a channel the caller can read and post in shows
-    /// it: its person and kind are copied from that shared channel's row.
+    /// it: its person and kind are copied from that shared channel's row. An
+    /// agent caller is refused when any row of `other`, in any channel, is an
+    /// agent of another person. Only the exact kind `person` is a person.
     pub fn peer(&self, who: &Who, other: &str) -> Result<Who> {
         if other == who.id {
             return Err(Error::NotAllowed);
@@ -527,17 +532,27 @@ impl Store {
             .query_row(
                 "SELECT t.person, t.kind FROM members t
                  JOIN members me ON me.channel = t.channel AND me.id = ?1 AND me.read = 1 AND me.post = 1
-                 WHERE t.id = ?2 ORDER BY t.channel LIMIT 1",
+                 WHERE t.id = ?2
+                 ORDER BY (t.kind <> 'person') DESC, t.channel LIMIT 1",
                 params![who.id, other],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(db)?
             .ok_or(Error::NoMember)?;
-        let kind = if kind == kind_str(&Kind::Agent) { Kind::Agent } else { Kind::Person };
-        if who.kind == Kind::Agent && kind == Kind::Agent && person != who.person {
-            return Err(Error::NotAllowed);
+        if who.kind == Kind::Agent {
+            let foreign: bool = conn
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM members WHERE id = ?1 AND kind <> 'person' AND person <> ?2)",
+                    params![other, who.person],
+                    |r| r.get(0),
+                )
+                .map_err(db)?;
+            if foreign {
+                return Err(Error::NotAllowed);
+            }
         }
+        let kind = if kind == kind_str(&Kind::Person) { Kind::Person } else { Kind::Agent };
         Ok(Who { id: other.to_string(), person, kind })
     }
 }
