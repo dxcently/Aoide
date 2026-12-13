@@ -3,6 +3,7 @@
 //! number without a gap or a duplicate.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -38,6 +39,34 @@ fn a_wait_on_one_handle_sees_a_post_made_on_another_within_a_second() {
 
     assert_eq!(got.len(), 1, "the other handle's post is addressed to bo");
     assert!(took < Duration::from_secs(1), "woken within a second, took {took:?}");
+}
+
+#[test]
+fn eight_concurrent_dm_calls_on_two_handles_all_return_the_one_channel() {
+    let path = temp_db("dm");
+    let first = Store::open(&path).unwrap();
+    let second = Store::open(&path).unwrap();
+    let c = first.create_channel(&who("ana"), "general", "").unwrap();
+    first.add_member(c, "ana", &who("bo"), true, true).unwrap();
+
+    let handles = [Arc::new(first), Arc::new(second)];
+    let workers: Vec<_> = (0..8)
+        .map(|i| {
+            let h = Arc::clone(&handles[i % 2]);
+            thread::spawn(move || {
+                let (a, b) = if (i / 2) % 2 == 0 { (who("ana"), who("bo")) } else { (who("bo"), who("ana")) };
+                h.dm(&a, &b)
+            })
+        })
+        .collect();
+    let ids: Vec<i64> = workers
+        .into_iter()
+        .map(|w| *w.join().unwrap().as_ref().expect("every dm call returns Ok"))
+        .collect();
+
+    assert!(ids.iter().all(|&id| id == ids[0]), "{ids:?}");
+    let dms = handles[0].channels("ana").unwrap().into_iter().filter(|c| c.dm).count();
+    assert_eq!(dms, 1);
 }
 
 #[test]

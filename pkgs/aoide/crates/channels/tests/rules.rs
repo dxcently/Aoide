@@ -412,6 +412,7 @@ fn every_error_displays_as_one_plain_sentence() {
         Error::CannotRead,
         Error::CannotPost,
         Error::NotAllowed,
+        Error::NoMember,
         Error::NoMessage,
         Error::Empty,
         Error::TooLong,
@@ -484,6 +485,92 @@ fn r13_a_new_name_with_a_colon_is_a_bad_name() {
     let s = store();
     assert_eq!(s.create_channel(&who("ana"), "ops:team", ""), Err(Error::BadName));
     assert_eq!(s.channel_id("ops:team"), Err(Error::NoChannel), "nothing was created");
+}
+
+// Rule 14: members lists every member, by id, to a member who can read; a non-member or a
+// member without read is refused.
+
+#[test]
+fn r14_members_lists_each_member_with_person_kind_and_read_only() {
+    let s = store();
+    let c = with_bo(&s);
+    s.add_member(c, "ana", &agent("bo-agent", "bo"), true, true).unwrap();
+    s.add_member(c, "ana", &who("cy"), true, false).unwrap();
+    let rows: Vec<(String, String, String, bool)> = s
+        .members(c, "bo")
+        .unwrap()
+        .into_iter()
+        .map(|m| (m.id, m.person, m.kind, m.read_only))
+        .collect();
+    let row = |id: &str, person: &str, kind: &str, ro: bool| (id.to_string(), person.to_string(), kind.to_string(), ro);
+    assert_eq!(
+        rows,
+        vec![
+            row("ana", "ana", "person", false),
+            row("bo", "bo", "person", false),
+            row("bo-agent", "bo", "agent", false),
+            row("cy", "cy", "person", true),
+        ]
+    );
+}
+
+#[test]
+fn r14_members_refuses_a_non_member_and_a_member_without_read() {
+    let s = store();
+    let c = s.create_channel(&who("ana"), "general", "").unwrap();
+    s.add_member(c, "ana", &who("bo"), false, true).unwrap();
+    assert_eq!(s.members(c, "cy"), Err(Error::NotMember));
+    assert_eq!(s.members(c, "bo"), Err(Error::CannotRead));
+}
+
+// Rule 15: dm takes its peer's person and kind from a channel both share, where the caller can
+// read and post; an agent reaches only a person or an agent of its own person; no DM with self.
+
+#[test]
+fn r15_peer_copies_person_and_kind_from_a_shared_channel() {
+    let s = store();
+    let c = s.create_channel(&who("ana"), "general", "").unwrap();
+    s.add_member(c, "ana", &agent("bo-agent", "bo"), true, true).unwrap();
+    assert_eq!(s.peer(&who("ana"), "bo-agent").unwrap(), agent("bo-agent", "bo"));
+}
+
+#[test]
+fn r15_peer_refuses_a_stranger() {
+    let s = store();
+    with_bo(&s);
+    let other = s.create_channel(&who("ana"), "other", "").unwrap();
+    s.add_member(other, "ana", &who("cy"), true, true).unwrap();
+    assert_eq!(s.peer(&who("cy"), "bo"), Err(Error::NoMember));
+}
+
+#[test]
+fn r15_peer_refuses_a_caller_who_is_read_only_everywhere() {
+    let s = store();
+    let c = s.create_channel(&who("ana"), "general", "").unwrap();
+    s.add_member(c, "ana", &who("bo"), true, true).unwrap();
+    s.add_member(c, "ana", &who("cy"), true, false).unwrap();
+    assert_eq!(s.peer(&who("cy"), "bo"), Err(Error::NoMember));
+}
+
+#[test]
+fn r15_an_agent_reaches_a_person_and_its_own_persons_agent_but_not_another_persons_agent() {
+    let s = store();
+    let c = s.create_channel(&who("ana"), "general", "").unwrap();
+    s.add_member(c, "ana", &agent("ana-bot", "ana"), true, true).unwrap();
+    s.add_member(c, "ana", &agent("ana-other", "ana"), true, true).unwrap();
+    s.add_member(c, "ana", &agent("bo-bot", "bo"), true, true).unwrap();
+    s.add_member(c, "ana", &who("bo"), true, true).unwrap();
+    let mine = agent("ana-bot", "ana");
+    assert_eq!(s.peer(&mine, "bo").unwrap().kind, Kind::Person);
+    assert_eq!(s.peer(&mine, "ana-other").unwrap(), agent("ana-other", "ana"));
+    assert_eq!(s.peer(&mine, "bo-bot"), Err(Error::NotAllowed));
+}
+
+#[test]
+fn r15_peer_refuses_yourself() {
+    let s = store();
+    with_bo(&s);
+    assert_eq!(s.peer(&who("bo"), "bo"), Err(Error::NotAllowed));
 }
 
 #[test]

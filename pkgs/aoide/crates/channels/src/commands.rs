@@ -184,6 +184,32 @@ pub fn register(r: &mut Registry) {
         level: Level::ReadOnly,
         kind: "channel", verb: "list",
     ));
+    r.insert(cmd!(
+        path: ["channel", "members"],
+        summary: "List the members of CHANNEL: each id, the person it acts for, its kind, and whether it is read-only.",
+        args: [arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address).")],
+        flags: [],
+        gated: false,
+        implemented: true,
+        handler: handle_members,
+        examples: ["channel members general", "channel members id:4"],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
+        kind: "channel", verb: "list",
+    ));
+    r.insert(cmd!(
+        path: ["channel", "dm"],
+        summary: "Open the direct channel with MEMBER, or return the one that exists. You must share a channel you can post in.",
+        args: [arg!("member", "string", true, "The id of the member to open a direct channel with.")],
+        flags: [],
+        gated: false,
+        implemented: true,
+        handler: handle_dm,
+        examples: ["channel dm bo"],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::Member,
+        kind: "channel", verb: "act",
+    ));
 }
 
 /// The store file: `channels.db` under the state dir `aoide-storage` resolves.
@@ -319,6 +345,13 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
             "You may not do that here.",
             "this needs the channel's creator, or a member who can post for pins",
             Fix::None("ask the channel's creator"),
+        ),
+        Error::NoMember => Outcome::refuse(
+            cmd,
+            RefusalKind::Refused,
+            format!("No member `{}` in a channel you can post in.", visible(channel.unwrap_or("<member>"))),
+            "a direct channel opens only with someone you share a channel with",
+            Fix::Run("aoide channel members <channel>".to_string()),
         ),
         Error::NameTaken => Outcome::refuse(
             cmd,
@@ -543,6 +576,60 @@ fn pins(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
                 .with_data(data)
         }
         Err(e) => fail(store, who, inv, e),
+    }
+}
+
+fn handle_members(inv: &Invocation) -> Outcome {
+    run(inv, members)
+}
+
+fn members(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
+    let (id, name) = match channel_of(store, who, inv) {
+        Ok(found) => found,
+        Err(e) => return fail(store, who, inv, e),
+    };
+    match store.members(id, &who.id) {
+        Ok(list) => {
+            let n = list.len();
+            Outcome::ok(inv.dotted(), format!("{n} member{} in {}", if n == 1 { "" } else { "s" }, visible(&name)))
+                .with_data(json!({ "members": list }))
+        }
+        Err(e) => fail(store, who, inv, e),
+    }
+}
+
+fn handle_dm(inv: &Invocation) -> Outcome {
+    run(inv, dm)
+}
+
+fn dm(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
+    let other = &inv.args[0];
+    match store.peer(who, other).and_then(|peer| store.dm(who, &peer)) {
+        Ok(id) => Outcome::ok(inv.dotted(), format!("direct channel with {} is id:{id}", visible(other)))
+            .with_data(json!({ "id": id, "channel": format!("id:{id}"), "name": other })),
+        Err(e) => dm_refusal(inv, who, other, &e),
+    }
+}
+
+/// A refusal from `dm`. `fail` is not used: it reads `args[0]` as a channel.
+fn dm_refusal(inv: &Invocation, who: &Who, other: &str, e: &Error) -> Outcome {
+    let cmd = inv.dotted();
+    match e {
+        Error::NotAllowed if other == who.id => Outcome::refuse(
+            cmd,
+            RefusalKind::Refused,
+            "You cannot open a direct channel with yourself.",
+            "a direct channel has two members",
+            Fix::Run("aoide channel list".to_string()),
+        ),
+        Error::NotAllowed => Outcome::refuse(
+            cmd,
+            RefusalKind::Refused,
+            "An agent opens a direct channel only with a person or with its own person's agents.",
+            "a direct channel between two people's agents has no person in it",
+            Fix::None("ask your person to open it"),
+        ),
+        _ => refuse_error(inv, who, &[], Some(other), e),
     }
 }
 
@@ -836,5 +923,63 @@ mod tests {
         let Some(PeerUser::Uid(uid)) = own_user() else { panic!("this host has uids") };
         let name = aoide_storage::fs::passwd_name(uid).expect("the euid has a passwd entry");
         assert_eq!(caller_from(None, name.clone()).person, name);
+    }
+
+    fn agent(id: &str, person: &str) -> Who {
+        Who { id: id.into(), person: person.into(), kind: Kind::Agent }
+    }
+
+    #[test]
+    fn dm_opens_once_and_returns_the_same_id_from_both_sides() {
+        let s = store();
+        with_general(&s);
+        let from_ana = dm(&who("ana"), &s, &inv(&["channel", "dm"], &["bo"], &[]));
+        from_ana.outcome_ok();
+        let from_bo = dm(&who("bo"), &s, &inv(&["channel", "dm"], &["ana"], &[]));
+        from_bo.outcome_ok();
+        let id = |o: &Outcome| o.data.as_ref().unwrap()["id"].as_i64().unwrap();
+        assert_eq!(id(&from_ana), id(&from_bo));
+        assert_eq!(s.channels("ana").unwrap().iter().filter(|c| c.dm).count(), 1);
+    }
+
+    #[test]
+    fn dm_refusals_teach_what_why_and_fix() {
+        let s = store();
+        with_general(&s);
+        s.add_member(1, "ana", &agent("ana-bot", "ana"), true, true).unwrap();
+        s.add_member(1, "ana", &agent("bo-bot", "bo"), true, true).unwrap();
+
+        let itself = dm(&who("ana"), &s, &inv(&["channel", "dm"], &["ana"], &[]));
+        assert_eq!(refusal_kind(&itself), "refused");
+        assert!(itself.message_str().contains("with yourself"), "{}", itself.message_str());
+        let why = itself.data.as_ref().unwrap()["refusal"]["why"].as_str().unwrap();
+        assert_eq!(why, "a direct channel has two members");
+
+        let stranger = dm(&who("ana"), &s, &inv(&["channel", "dm"], &["cy"], &[]));
+        assert_eq!(refusal_kind(&stranger), "refused");
+        assert!(stranger.message_str().contains("No member `cy`"), "{}", stranger.message_str());
+        let fix = stranger.data.as_ref().unwrap()["refusal"]["fix"]["run"].as_str().unwrap();
+        assert_eq!(fix, "aoide channel members <channel>");
+
+        let agents = dm(&agent("ana-bot", "ana"), &s, &inv(&["channel", "dm"], &["bo-bot"], &[]));
+        assert_eq!(refusal_kind(&agents), "refused");
+        assert!(agents.message_str().contains("own person's agents"), "{}", agents.message_str());
+        let why = agents.data.as_ref().unwrap()["refusal"]["why"].as_str().unwrap();
+        assert!(why.contains("no person in it"), "{why}");
+    }
+
+    #[test]
+    fn members_over_id_n_lists_both_sides_of_a_dm() {
+        let s = store();
+        let d = s.dm(&who("ana"), &who("bo")).unwrap();
+        let addr = format!("id:{d}");
+        for caller in ["ana", "bo"] {
+            let out = members(&who(caller), &s, &inv(&["channel", "members"], &[addr.as_str()], &[]));
+            out.outcome_ok();
+            assert_eq!(out.data_len("members"), 2, "{caller} sees both members");
+        }
+        let stranger = members(&who("cy"), &s, &inv(&["channel", "members"], &[addr.as_str()], &[]));
+        assert_eq!(stranger.status_str(), "error");
+        assert!(stranger.message_str().contains("among yours"), "{}", stranger.message_str());
     }
 }

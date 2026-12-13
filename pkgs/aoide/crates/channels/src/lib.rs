@@ -153,7 +153,10 @@ impl Store {
             return Err(Error::NotAllowed);
         }
         let mut conn = self.lock()?;
-        let tx = conn.transaction().map_err(db)?;
+        // Immediate: the write lock is taken before the look-up, so the second of
+        // two callers waits and then finds the first one's channel (a deferred
+        // transaction that read first fails with a database error instead).
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(db)?;
         let existing: Option<i64> = tx
             .query_row(
                 "SELECT c.id FROM channels c
@@ -459,6 +462,60 @@ impl Store {
             .map_err(db)?;
         Ok(refs)
     }
+
+    pub fn members(&self, channel: i64, member: &str) -> Result<Vec<Member>> {
+        let conn = self.lock()?;
+        readable(&conn, channel, member)?;
+        let mut st = conn
+            .prepare("SELECT id, person, kind, post FROM members WHERE channel = ?1 ORDER BY id")
+            .map_err(db)?;
+        let found: Vec<Member> = st
+            .query_map(params![channel], |r| {
+                Ok(Member {
+                    id: r.get(0)?,
+                    person: r.get(1)?,
+                    kind: r.get(2)?,
+                    read_only: r.get::<_, i64>(3)? == 0,
+                })
+            })
+            .map_err(db)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(db)?;
+        Ok(found)
+    }
+
+    /// The member `other`, as a channel the caller can read and post in shows
+    /// it: its person and kind are copied from that shared channel's row.
+    pub fn peer(&self, who: &Who, other: &str) -> Result<Who> {
+        if other == who.id {
+            return Err(Error::NotAllowed);
+        }
+        let conn = self.lock()?;
+        let (person, kind): (String, String) = conn
+            .query_row(
+                "SELECT t.person, t.kind FROM members t
+                 JOIN members me ON me.channel = t.channel AND me.id = ?1 AND me.read = 1 AND me.post = 1
+                 WHERE t.id = ?2 ORDER BY t.channel LIMIT 1",
+                params![who.id, other],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(db)?
+            .ok_or(Error::NoMember)?;
+        let kind = if kind == kind_str(&Kind::Agent) { Kind::Agent } else { Kind::Person };
+        if who.kind == Kind::Agent && kind == Kind::Agent && person != who.person {
+            return Err(Error::NotAllowed);
+        }
+        Ok(Who { id: other.to_string(), person, kind })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Member {
+    pub id: String,
+    pub person: String,
+    pub kind: String,
+    pub read_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -505,6 +562,7 @@ pub enum Error {
     CannotRead,
     CannotPost,
     NotAllowed,
+    NoMember,
     NoMessage,
     Empty,
     TooLong,
@@ -521,6 +579,7 @@ impl std::fmt::Display for Error {
             Error::CannotRead => write!(f, "You are not allowed to read that channel."),
             Error::CannotPost => write!(f, "You are not allowed to post in that channel."),
             Error::NotAllowed => write!(f, "You are not allowed to do that here."),
+            Error::NoMember => write!(f, "That member is in no channel you can post in."),
             Error::NoMessage => write!(f, "That message does not exist in this channel."),
             Error::Empty => write!(f, "A message cannot be empty."),
             Error::TooLong => write!(f, "A message cannot be longer than 16384 bytes."),

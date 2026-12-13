@@ -14,6 +14,8 @@ The one public type is `Store`. Its methods are the whole API:
   `channels`.
 - Messages: `post`, `read`, `seen`, `unread`, `wait`, `remove_message`.
 - Pins: `pin`, `unpin`, `pins`.
+- Members: `members` (a channel's member list), `peer` (the member a direct
+  channel opens with, its person and kind copied from a shared channel).
 - Lookup: `channel_id` (by name), `member_channel` (by id, for a member),
   `cursor` (a member's own cursor).
 
@@ -32,6 +34,8 @@ The commands (`commands::register`, appended to the cli registry) are:
 | `channel pin CHANNEL REFERENCE` | act | Cli, Daemon, Mcp, Net | member |
 | `channel unpin CHANNEL REFERENCE` | act | Cli, Daemon, Net | admin |
 | `channel pins CHANNEL` | list | Cli, Daemon, Mcp, Net | read-only |
+| `channel members CHANNEL` | list | Cli, Daemon, Mcp, Net | read-only |
+| `channel dm MEMBER` | act | Cli, Daemon, Mcp, Net | member |
 
 Mcp is stdio; Net is the HTTP door with a token. `Level` is the lowest level a
 net caller needs; stdio has no level.

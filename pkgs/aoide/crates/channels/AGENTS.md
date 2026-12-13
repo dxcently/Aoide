@@ -36,7 +36,8 @@ Invariants an agent must hold while editing this crate. Each one has a test in
     removed message never counts as a mention. It still counts as unread.
 11. `add_member`, `remove_member`: creator only, and refused for a DM. `pin`
     and `unpin`: the creator, or a member with post. Channel names are unique,
-    and a name holds no colon. A DM has no stored name. `dm(a, a)` is refused.
+    and a name holds no colon. A DM has no stored name. `dm(a, a)` is refused. Rule 15 has the rest of the
+    DM rules.
 12. Timestamps are unix milliseconds from `SystemTime`. The `wait` deadline
     uses `Instant`, which is monotonic, so a clock change cannot cut the wait
     short.
@@ -53,6 +54,17 @@ Invariants an agent must hold while editing this crate. Each one has a test in
 
     The command half (the parse, and the refusal texts) is tested in the
     `commands` module.
+14. `members` needs read, as `read` and `pins` do: a non-member gets
+    `NotMember`, a member without read gets `CannotRead`. It lists every
+    member in id order, each with its person, its kind and `read_only`, which
+    is true when the member has no post.
+15. `dm` takes its peer from `peer`, never from the caller's arguments. The
+    peer's person and kind are copied from a channel that both members share,
+    where the caller can read AND post. A member who is read-only everywhere
+    opens no direct channel (`NoMember`). An agent reaches a person, or an
+    agent of its own person; any other agent is `NotAllowed`. No direct channel
+    with yourself (`NotAllowed`). `dm` takes the write lock before it looks, so
+    two calls at once end with one channel and both get its id.
 
 Dependencies: `rusqlite` and `serde` for the store; `aoide-protocol`,
 `aoide-storage` and `serde_json` for the `commands` module, which is the only
