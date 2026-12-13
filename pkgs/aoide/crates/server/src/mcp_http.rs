@@ -28,15 +28,42 @@ use crate::a2a::{parse_http_request, write_http_response_typed, write_http_respo
 use crate::mcp::{handle_scoped, DispatchFn};
 use crate::mcp_tokens;
 
-/// The most calls one caller may have in flight at once. A ninth is a 503, so
-/// one token's long `channel.wait` calls cannot take every connection.
+/// The most calls of each kind one caller may have in flight at once. A ninth
+/// is a 503. Waits and other calls count apart, so a caller's open waits cannot
+/// take every slot its reads and posts need.
 pub(crate) const PER_CALLER: usize = 8;
+
+/// The tool a long poll names. Only a call of it takes the wait counter.
+pub(crate) const WAIT_TOOL: &str = "channel.wait";
+
+/// Which of a caller's two counters a call takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Call {
+    Wait,
+    Other,
+}
+
+/// One caller's calls in flight, by kind. The entry goes when both are 0.
+#[derive(Default)]
+pub(crate) struct Busy {
+    pub(crate) wait: usize,
+    pub(crate) other: usize,
+}
+
+impl Busy {
+    fn count(&mut self, call: Call) -> &mut usize {
+        match call {
+            Call::Wait => &mut self.wait,
+            Call::Other => &mut self.other,
+        }
+    }
+}
 
 /// What the door shares across connections: the tokens file, and each caller's
 /// calls in flight.
 pub struct State {
     pub(crate) tokens: PathBuf,
-    busy: Mutex<BTreeMap<String, usize>>,
+    pub(crate) busy: Mutex<BTreeMap<String, Busy>>,
     pub(crate) web: crate::web::Web,
 }
 
@@ -46,15 +73,24 @@ impl State {
         State { tokens, busy: Mutex::new(BTreeMap::new()), web: crate::web::Web::new(hosts) }
     }
 
-    /// A slot for one call by `id`, or `None` when `id` already holds `PER_CALLER`.
-    pub(crate) fn enter(self: &Arc<State>, id: &str) -> Option<Slot> {
+    /// A slot for one `call` by `id`, or `None` when `id` already holds
+    /// `PER_CALLER` calls of that kind.
+    pub(crate) fn enter(self: &Arc<State>, id: &str, call: Call) -> Option<Slot> {
         let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
-        let count = busy.get(id).copied().unwrap_or(0);
-        if count >= PER_CALLER {
+        let full = {
+            let entry = busy.entry(id.to_string()).or_default();
+            let count = entry.count(call);
+            if *count >= PER_CALLER {
+                true
+            } else {
+                *count += 1;
+                false
+            }
+        };
+        if full {
             return None;
         }
-        busy.insert(id.to_string(), count + 1);
-        Some(Slot { state: Arc::clone(self), id: id.to_string() })
+        Some(Slot { state: Arc::clone(self), id: id.to_string(), call })
     }
 }
 
@@ -62,17 +98,31 @@ impl State {
 pub(crate) struct Slot {
     state: Arc<State>,
     id: String,
+    call: Call,
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
         let mut busy = self.state.busy.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(count) = busy.get_mut(&self.id) {
-            *count -= 1;
-            if *count == 0 {
+        if let Some(entry) = busy.get_mut(&self.id) {
+            *entry.count(self.call) -= 1;
+            let empty = entry.wait == 0 && entry.other == 0;
+            if empty {
                 busy.remove(&self.id);
             }
         }
+    }
+}
+
+/// The kind of a JSON-RPC message: a `tools/call` of `channel.wait` is a wait;
+/// any other message, or one that names no tool, is an other call.
+fn mcp_call_kind(body: &Value) -> Call {
+    let names_wait = body.get("method").and_then(Value::as_str) == Some("tools/call")
+        && body.pointer("/params/name").and_then(Value::as_str) == Some(WAIT_TOOL);
+    if names_wait {
+        Call::Wait
+    } else {
+        Call::Other
     }
 }
 
@@ -183,7 +233,8 @@ fn handle_connection(stream: TcpStream, registry: &'static Registry, dispatch: D
 
 /// What a request is answered with, in this order: its route and method, the
 /// `Origin` refusal (a browser's request, never an agent's), the bearer token,
-/// the caller's slot, the JSON-RPC body, then the call itself.
+/// the JSON-RPC body, the caller's slot (of the kind the body names), then the
+/// call itself.
 fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, state: &Arc<State>) -> Reply {
     if req.path != ROUTE {
         return crate::web::route(req, registry, dispatch, state);
@@ -201,10 +252,15 @@ fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, s
         Ok(Some(net)) => net,
         Ok(None) | Err(_) => return Reply::unauthorized(),
     };
-    let Some(_slot) = state.enter(&net.agent) else {
+    let parsed: Result<Value, serde_json::Error> = serde_json::from_slice(&req.body);
+    let kind = match &parsed {
+        Ok(body) => mcp_call_kind(body),
+        Err(_) => Call::Other,
+    };
+    let Some(_slot) = state.enter(&net.agent, kind) else {
         return Reply::empty(503);
     };
-    let body: Value = match serde_json::from_slice(&req.body) {
+    let body = match parsed {
         Ok(v) => v,
         Err(e) => {
             let resp = JsonRpcResponse::err(Value::Null, -32700, format!("parse error: {e}"));
@@ -654,9 +710,10 @@ mod tests {
         assert_eq!(outcome(f.addr, &token, "channel.seen", json!({ "channel": "general", "number": 1 })).0, "ok");
     }
 
-    /// A caller holding `PER_CALLER` calls in flight is refused with a 503 until one returns.
+    /// Eight waits in flight for one token: a ninth wait is a 503, and a read
+    /// is still answered, on this door and on the page's.
     #[test]
-    fn a_ninth_call_in_flight_for_one_token_is_503() {
+    fn eight_waits_in_flight_do_not_take_the_other_slots() {
         let f = fixture("cap");
         let _g = env_guard(&f.state);
         let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
@@ -668,10 +725,30 @@ mod tests {
             })
             .collect();
         let started = Instant::now();
-        while f.shared.busy.lock().unwrap().get("claude-7").copied().unwrap_or(0) < PER_CALLER {
+        while f.shared.busy.lock().unwrap().get("claude-7").map_or(0, |b| b.wait) < PER_CALLER {
             assert!(started.elapsed() < Duration::from_secs(10), "the eight calls never went in flight");
             std::thread::sleep(Duration::from_millis(10));
         }
+        let wait_nine = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "channel.wait", "arguments": { "timeout": 0 } } });
+        assert_eq!(post(f.addr, Some(&token), "", &wait_nine).0, 503, "a ninth wait");
+        assert_eq!(outcome(f.addr, &token, "channel.list", json!({})).0, "ok", "a read on /mcp");
+        assert_eq!(post(f.addr, Some(&token), "", &json!({ "jsonrpc": "2.0", "id": 10, "method": "tools/list" })).0, 200);
+        let other = mcp_tokens::mint(&f.tokens, "claude-8", Some("ana"), Level::Admin, 1).unwrap();
+        assert_eq!(outcome(f.addr, &other, "channel.list", json!({})).0, "ok", "another token has its own slots");
+        for w in waiters {
+            assert_eq!(w.join().unwrap()["status"], "ok");
+        }
+        assert_eq!(outcome(f.addr, &token, "channel.wait", json!({ "timeout": 0 })).0, "ok", "a wait slot is free again");
+    }
+
+    /// Eight other calls in flight: a ninth is a 503 on /mcp, and a wait still runs.
+    #[test]
+    fn a_ninth_other_call_in_flight_is_503_and_a_wait_is_not_taken() {
+        let f = fixture("cap-other");
+        let _g = env_guard(&f.state);
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        let held: Vec<_> = (0..PER_CALLER).map(|_| f.shared.enter("claude-7", Call::Other).expect("a free slot")).collect();
+        assert!(f.shared.enter("claude-7", Call::Other).is_none(), "a ninth other call is refused");
         let (status, _, _) = post(
             f.addr,
             Some(&token),
@@ -679,12 +756,9 @@ mod tests {
             &json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "channel.list", "arguments": {} } }),
         );
         assert_eq!(status, 503);
-        let other = mcp_tokens::mint(&f.tokens, "claude-8", Some("ana"), Level::Admin, 1).unwrap();
-        assert_eq!(outcome(f.addr, &other, "channel.list", json!({})).0, "ok", "another token has its own slots");
-        for w in waiters {
-            assert_eq!(w.join().unwrap()["status"], "ok");
-        }
-        assert_eq!(outcome(f.addr, &token, "channel.list", json!({})).0, "ok", "a slot is free again");
+        assert_eq!(outcome(f.addr, &token, "channel.wait", json!({ "timeout": 0 })).0, "ok", "a wait has its own slots");
+        drop(held);
+        assert_eq!(outcome(f.addr, &token, "channel.list", json!({})).0, "ok", "an other slot is free again");
+        assert!(f.shared.busy.lock().unwrap().is_empty(), "both counts at 0 remove the entry");
     }
-
 }

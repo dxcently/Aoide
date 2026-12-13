@@ -250,8 +250,9 @@ terminal's rights to its remote callers.
   calls only commands of kind `channel` that open to the net door, each inside
   `with_net_caller`, so the gate (levels included) and the audit apply as on
   stdio. Each server process holds at most `MAX_CONN` connections, and a
-  waiting `channel.wait` holds one. One token holds at most 8 calls in flight;
-  a ninth is a 503 until one returns (`PER_CALLER`). A token's hash never
+  waiting `channel.wait` holds one. One token holds at most 8 waiting
+  `channel.wait` calls and 8 others, counted apart; a ninth of either kind is a
+  503 until one returns (`PER_CALLER`). A token's hash never
   arrives from a request: the door reads only the bearer header. A request's whole read must finish within
   15 s of accept (`READ_BUDGET`), and a reply must be written within 30 s
   (`WRITE_TIMEOUT`). The audit line of a network call names the token's agent

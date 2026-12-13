@@ -106,9 +106,13 @@ a2a spawn probe needs `/bin/sh` + `printf`'s byte-exact output.
   CLI, the daemon or stdio door carries no token and keeps the reach its doors
   give it: the same residual as the same-user file until agents run as their
   own users. Channel text is data to whoever reads it, so an agent granted
-  admin can be talked into admin acts. Each token holds at most `PER_CALLER`
-  calls in flight; the ninth is a 503 (`State::enter`, released by `Slot`'s
-  drop). A token's hash never arrives from a request. The audit line of a network call names the
+  admin can be talked into admin acts. Each token holds two counters of calls
+  in flight, each capped at `PER_CALLER`: one for a `channel.wait`, one for
+  every other call. A ninth of either kind is a 503 (`State::enter` with a
+  `Call`, released by `Slot`'s drop). The slot is taken right after the body is
+  parsed and before dispatch, on both doors; a request that names no tool, or
+  is not a `tools/call`, takes the other counter. A token's hash never arrives
+  from a request. The audit line of a network call names the
   token's agent and person. Each process holds at most `MAX_CONN` connections,
   and a request's whole read has a 15 s budget (`READ_BUDGET`, enforced per read
   by `Deadline`), with a 30 s write timeout.
@@ -122,18 +126,24 @@ a2a spawn probe needs `/bin/sh` + `printf`'s byte-exact output.
   then the route. Sign-in takes a person's token only; an agent's is a 403 with
   a refusal. The cookie is 32 random bytes. The session stores the token's id
   and hash, never its level or its text, and every request rebuilds the caller
-  from the tokens file (`mcp_tokens::resolve_held`); a removed or re-minted
-  token ends its sessions, and a lowered clearance applies to the next call.
+  from the tokens file (`mcp_tokens::resolve_held`); a removed, re-minted or
+  no longer person's token ends its sessions, and a lowered clearance applies
+  to the next call. A tokens file that cannot be read answers 401 and keeps
+  the session.
   Every page call dispatches as `Door::Net` through `call_scoped` and the same
   `in_scope` as `/mcp`, so the gate and the audit are the MCP door's. A cookie
   never opens `/mcp`, and a bearer never opens `/api/*`. No `Access-Control-*`
   header and no 204 is ever sent. A session ends after `SESSION_LIFE`, at
-  sign-out, or with the process; a token holds at most `PER_TOKEN_SESSIONS`, and
+  sign-out, or with the process. Expiry is on the wall clock (`SystemTime`),
+  so time asleep counts. A token holds at most `PER_TOKEN_SESSIONS`, and
   opening one more drops only that token's soonest-expiring session. A new file
   under `web/` needs its row in `FILES` and its MIME type. The residual: the
   cookie is scoped to the host 127.0.0.1, not the port, so another listener on
-  127.0.0.1 that lures the person can receive it; the session lifetime
-  bounds it.
+  127.0.0.1 that lures the person can receive it. Another local port can also
+  set one (a longer `Path` wins), so a person holding their own token on this
+  machine could let another browser profile's calls run as themselves. The
+  session lifetime bounds both until a TLS front and a host-locked cookie close
+  them.
 - **Minting and levels are a person's act, and the guard fails closed**
   (`mcp_tokens.rs`). `mcp token add`, `remove` and `mcp person set` pass
   `refuse_unless_person`: an agent session is refused, and so is a caller when

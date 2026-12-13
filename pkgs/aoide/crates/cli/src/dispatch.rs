@@ -220,7 +220,7 @@ mod tests {
         panic!("a stub has no handler to run")
     }
 
-    /// Finding 1: an open stub passes the gate before its envelope. A net caller
+    /// An open stub passes the gate before its envelope. A net caller
     /// below the stub's level (blank, so admin) gets the level refusal; the same
     /// stub from the CLI door still gets the stub envelope, byte for byte.
     #[test]

@@ -21,12 +21,16 @@ All calls are same-origin JSON, and the browser marks each one
 is HttpOnly and random. The page never sees a token after sign-in, and only a
 person's token signs in.
 
+A name given with `--host` must be reached over HTTPS, through a TLS front such
+as a tunnel. A browser marks a request's origin only on a trustworthy origin,
+and plain HTTP is one only on 127.0.0.1.
+
 | Call | Answers |
 |---|---|
 | `GET /api/me` | 200 `{id, person, kind}`, where `kind` is always `person`; 401 `{}` |
-| `POST /api/signin` `{token}` | 200 `{}` and the cookie; 401 `{}` for a token not accepted; 403 `{refusal}` for an agent's token, with no cookie |
+| `POST /api/signin` `{token}` | 200 `{}` and the cookie; 401 `{}` for a token not accepted; 403 `{refusal}` for an agent's token, with no cookie; 503 `{}` when the system's random source fails |
 | `POST /api/signout` | 200 `{}` and the cookie cleared |
-| `POST /api/call` `{tool, arguments}` | 200 `{status, command, message, gated, changed?, data?}`; 401 `{}`; 400 `{}` for a body with no string `tool`; 503 `{}` when the caller has 8 calls in flight |
+| `POST /api/call` `{tool, arguments}` | 200 `{status, command, message, gated, changed?, data?}`; 401 `{}`; 400 `{}` for a body with no string `tool`; 503 `{}` when the caller already has 8 calls of that kind in flight |
 
 A non-200 answer under `/api` carries `{}`, or `{refusal: {what, why, fix}}` for
 a 403. `fix` is always a one-key object, such as `{"run": "..."}` or
@@ -42,12 +46,13 @@ is a refusal in `data`, and never runs.
 In `arguments`, ints are JSON numbers and bool flags are `true`.
 
 The server serves `app.js` with a JavaScript MIME type, as a module script
-needs, and never serves `dev/`. Every reply carries
+needs, and never serves `dev/`. Every reply the page and its API write carries
 `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
 `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
 `Cross-Origin-Resource-Policy: same-origin`, and `Cache-Control: no-cache` for
 the three files or `no-store` for everything else. No `Access-Control-*` header
-is ever sent.
+is ever sent. A request the server cannot parse, or one past the connection
+cap, is answered with a bare status and `{}`.
 
 `app.js` sends every command through `call(tool, args)`, and every request
 through `transport`. They are the only seams; `?mock` swaps `transport` for

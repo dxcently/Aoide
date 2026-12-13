@@ -67,6 +67,11 @@ use daemon::Door;
 /// why its shape differs from `exec`/`enroll`.
 pub fn run_cli(argv: &[String]) -> i32 {
     protocol::door::run(argv, Door::Cli, "aoide", dispatch::registry(), &protocol::default_audit_log(), dispatch::dispatch, |inv, json| {
+        if inv.path == ["mcp", "serve"] {
+            if let Some(refusal) = host_refusal(inv) {
+                return Some(protocol::door::emit(&refusal, json));
+            }
+        }
         // `mcp serve --stdio` is a long-running server, not a one-shot dispatch.
         // The registry + dispatcher are injected here (the DI seam
         // `aoide-server`'s module doc comment explains — `aoide-server` cannot
@@ -84,11 +89,7 @@ pub fn run_cli(argv: &[String]) -> i32 {
                     }
                 },
             };
-            let hosts: Vec<String> = inv
-                .flags
-                .get("host")
-                .map(|v| v.split(',').map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect())
-                .unwrap_or_default();
+            let hosts = inv.flags.get("host").and_then(|v| host_names(v)).unwrap_or_default();
             return Some(match aoide_server::mcp_http::serve(dispatch::registry(), dispatch::dispatch, port, hosts) {
                 Ok(()) => output::exit::OK,
                 Err(e) => {
@@ -417,4 +418,67 @@ pub fn run_cli(argv: &[String]) -> i32 {
 
         None
     })
+}
+
+/// The names `mcp serve --host` takes: bare host names, comma-separated and
+/// lowercased. `None` when a name is empty or carries a `:` (a port) or a `/`
+/// (a scheme or a path).
+fn host_names(value: &str) -> Option<Vec<String>> {
+    let names: Vec<String> = value.split(',').map(|h| h.trim().to_ascii_lowercase()).collect();
+    let bare = names.iter().all(|h| !h.is_empty() && !h.contains([':', '/']));
+    bare.then_some(names)
+}
+
+/// The usage refusal for a `--host` that is not a bare name, or that comes
+/// without `--http`, which is the only form that serves the page.
+fn host_refusal(inv: &aoide_protocol::Invocation) -> Option<output::Outcome> {
+    let value = inv.flags.get("host")?;
+    let example = output::Fix::Run("aoide mcp serve --http --host tunnel.example".to_string());
+    if !inv.flag_present("http") {
+        return Some(output::Outcome::refuse(
+            "mcp.serve",
+            output::Kind::Usage,
+            "`--host` needs `--http`",
+            "the names are for the page, and only --http serves the page",
+            example,
+        ));
+    }
+    host_names(value).is_none().then(|| {
+        output::Outcome::refuse(
+            "mcp.serve",
+            output::Kind::Usage,
+            "`--host` takes a bare host name",
+            "the port and scheme are not part of it",
+            example,
+        )
+    })
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+
+    #[test]
+    fn host_names_are_bare_names_only() {
+        assert_eq!(host_names("Tunnel.Example, ts.net"), Some(vec!["tunnel.example".to_string(), "ts.net".to_string()]));
+        for bad in ["name:8443", "https://name", "name/", "", "a,,b"] {
+            assert!(host_names(bad).is_none(), "{bad} is refused");
+        }
+    }
+
+    #[test]
+    fn host_is_refused_without_http_and_when_not_bare() {
+        let inv = |flags: &[(&str, &str)]| aoide_protocol::Invocation {
+            path: vec!["mcp".into(), "serve".into()],
+            args: vec![],
+            flags: flags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            door: aoide_protocol::Door::Cli,
+        };
+        let refused = host_refusal(&inv(&[("host", "name")])).expect("no --http");
+        assert_eq!(refused.message, "`--host` needs `--http`");
+        let refused = host_refusal(&inv(&[("http", "true"), ("host", "name:8443")])).expect("a port");
+        assert_eq!(refused.message, "`--host` takes a bare host name");
+        assert!(host_refusal(&inv(&[("http", "true"), ("host", "tunnel.example")])).is_none());
+        assert!(host_refusal(&inv(&[("http", "true")])).is_none());
+    }
 }

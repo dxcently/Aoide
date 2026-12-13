@@ -476,7 +476,7 @@ $("signin").addEventListener("submit", async (e) => {
   const res = await transport("POST", "/api/signin", { token: field.value }).catch(() => ({ code: 0 }));
   field.value = "";
   button.disabled = false;
-  if (res.code === 204 || res.code === 200) {
+  if (res.code === 200) {
     clearRefusal($("signin-refusal"));
     await boot();
   } else if (res.body && res.body.refusal) {

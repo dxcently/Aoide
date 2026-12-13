@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use aoide_protocol::caller::{with_net_caller, NetCaller, NetKind};
 use aoide_protocol::output::{Fix, Kind, Outcome};
@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 
 use crate::a2a::HttpRequest;
 use crate::mcp::{call_scoped, DispatchFn};
-use crate::mcp_http::{in_scope, Reply, State};
+use crate::mcp_http::{in_scope, Call, Reply, State, WAIT_TOOL};
 use crate::mcp_tokens;
 
 const COOKIE: &str = "aoide_session";
@@ -50,7 +50,7 @@ pub(crate) struct Web {
 struct Session {
     id: String,
     hash: String,
-    expires: Instant,
+    expires: SystemTime,
 }
 
 impl Web {
@@ -67,7 +67,7 @@ impl Web {
     /// Open a session for the token with hash `hash`, held by `id`: the cookie
     /// value. Expired sessions go first; when `id` holds `PER_TOKEN_SESSIONS`,
     /// its own soonest-expiring one goes. No other id's session is touched.
-    fn open(&self, id: &str, hash: &str, now: Instant) -> io::Result<String> {
+    fn open(&self, id: &str, hash: &str, now: SystemTime) -> io::Result<String> {
         let mut raw = [0u8; 32];
         aoide_protocol::host_random::fill(&mut raw)?;
         let value = aoide_storage::seal::hex_encode(&raw);
@@ -92,8 +92,10 @@ impl Web {
 
     /// The person a request's cookie opens, now. Every `aoide_session` pair is
     /// tried in order. A pair that matches nothing is skipped; an expired session
-    /// is removed; a session whose token no longer resolves to a person is removed.
-    fn find(&self, cookie: Option<&str>, tokens: &Path, now: Instant) -> Option<NetCaller> {
+    /// is removed; a session whose token is gone, re-minted or no longer a
+    /// person's is removed. A tokens file that cannot be read opens nothing and
+    /// removes nothing: the session is kept for the next request.
+    fn find(&self, cookie: Option<&str>, tokens: &Path, now: SystemTime) -> Option<NetCaller> {
         for value in session_values(cookie) {
             let key = mcp_tokens::hash_of(value);
             let held = {
@@ -111,9 +113,10 @@ impl Web {
             let Some((id, hash)) = held else { continue };
             match mcp_tokens::resolve_held(tokens, &id, &hash) {
                 Ok(Some(net)) if net.kind == NetKind::Person => return Some(net),
-                _ => {
+                Ok(_) => {
                     self.lock().remove(&key);
                 }
+                Err(_) => {}
             }
         }
         None
@@ -216,7 +219,7 @@ pub(crate) fn route(req: &HttpRequest, registry: &'static Registry, dispatch: Di
             out.extra.push(("Set-Cookie", set_cookie("", &name, 0)));
             out
         }
-        "/api/me" => match state.web.find(req.cookie.as_deref(), &state.tokens, Instant::now()) {
+        "/api/me" => match state.web.find(req.cookie.as_deref(), &state.tokens, SystemTime::now()) {
             Some(net) => api(200, &json!({ "id": net.agent, "person": net.person, "kind": "person" })),
             None => api(401, &json!({})),
         },
@@ -233,7 +236,7 @@ fn signin(req: &HttpRequest, state: &Arc<State>, name: &str) -> Reply {
     let Some(token) = token else { return api(401, &json!({})) };
     match mcp_tokens::resolve(&state.tokens, &token) {
         Ok(Some(net)) if net.kind == NetKind::Person => {
-            match state.web.open(&net.agent, &mcp_tokens::hash_of(&token), Instant::now()) {
+            match state.web.open(&net.agent, &mcp_tokens::hash_of(&token), SystemTime::now()) {
                 Ok(value) => {
                     let mut out = api(200, &json!({}));
                     out.extra.push(("Set-Cookie", set_cookie(&value, name, SESSION_LIFE.as_secs())));
@@ -256,13 +259,18 @@ fn signin(req: &HttpRequest, state: &Arc<State>, name: &str) -> Reply {
 /// are the ones the MCP door uses. A tool outside the channel set is a refusal
 /// and never runs.
 fn call(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, state: &Arc<State>) -> Reply {
-    let Some(net) = state.web.find(req.cookie.as_deref(), &state.tokens, Instant::now()) else {
+    let Some(net) = state.web.find(req.cookie.as_deref(), &state.tokens, SystemTime::now()) else {
         return api(401, &json!({}));
     };
-    let Some(_slot) = state.enter(&net.agent) else {
+    let parsed = serde_json::from_slice::<Value>(&req.body);
+    let kind = match &parsed {
+        Ok(body) if body.get("tool").and_then(Value::as_str) == Some(WAIT_TOOL) => Call::Wait,
+        _ => Call::Other,
+    };
+    let Some(_slot) = state.enter(&net.agent, kind) else {
         return api(503, &json!({}));
     };
-    let Ok(body) = serde_json::from_slice::<Value>(&req.body) else {
+    let Ok(body) = parsed else {
         return api(400, &json!({}));
     };
     let Some(tool) = body.get("tool").and_then(Value::as_str) else {
@@ -291,10 +299,30 @@ fn call(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, st
 mod tests {
     use super::*;
     use crate::mcp_http::testkit::{env_guard, fixture, fixture_with_hosts, send, GUIDE_RUNS};
+    use crate::mcp_http::PER_CALLER;
     use aoide_channels::Store;
     use aoide_protocol::caller::Level;
     use std::net::SocketAddr;
     use std::sync::atomic::Ordering;
+    use std::time::Instant;
+
+    /// The headers `route` promises on every reply, and no CORS header; a 204 is
+    /// never sent.
+    fn assert_promised_headers(status: u16, head: &str) {
+        assert_ne!(status, 204, "{head}");
+        let promised = [
+            format!("Content-Security-Policy: {CSP}"),
+            "X-Content-Type-Options: nosniff".to_string(),
+            "Referrer-Policy: no-referrer".to_string(),
+            "Cross-Origin-Resource-Policy: same-origin".to_string(),
+        ];
+        for line in promised {
+            assert!(head.contains(&line), "{line}: {head}");
+        }
+        let cache = head.lines().find_map(|l| l.strip_prefix("Cache-Control: ")).unwrap_or_else(|| panic!("{head}"));
+        assert!(cache == "no-cache" || cache == "no-store", "{head}");
+        assert!(!head.to_ascii_lowercase().contains("access-control-"), "{head}");
+    }
 
     /// One request over the socket. `Host` names `127.0.0.1:<port>`, and
     /// `Sec-Fetch-Site: same-origin` is sent unless `extra` names its own.
@@ -597,7 +625,7 @@ mod tests {
         let f = fixture("expired");
         let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
         let web = Web::new(Vec::new());
-        let now = Instant::now();
+        let now = SystemTime::now();
         let value = web.open("ana", &mcp_tokens::hash_of(&token), now).unwrap();
         let cookie = format!("aoide_session={value}");
         assert!(web.find(Some(cookie.as_str()), &f.tokens, now).is_some(), "the live session resolves");
@@ -608,7 +636,7 @@ mod tests {
     #[test]
     fn a_ninth_session_drops_that_tokens_oldest_and_no_one_elses() {
         let web = Web::new(Vec::new());
-        let t0 = Instant::now();
+        let t0 = SystemTime::now();
         let ana: Vec<String> = (0..PER_TOKEN_SESSIONS)
             .map(|i| web.open("ana", "h", t0 + Duration::from_secs(i as u64)).unwrap())
             .collect();
@@ -663,5 +691,165 @@ mod tests {
         let (status, _, body) = call_page(f.addr, &cookie, "channel.wait", json!({ "timeout": 0 }));
         assert_eq!(status, 200, "{body}");
         assert_eq!(json_of(&body)["status"], "ok", "{body}");
+    }
+
+    #[test]
+    fn every_reply_keeps_the_promised_headers_and_no_cors_header() {
+        let f = fixture("promised");
+        let _g = env_guard(&f.state);
+        let person = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let agent = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        let mut seen = Vec::new();
+        let mut check = |status: u16, head: String| {
+            assert_promised_headers(status, &head);
+            seen.push(status);
+        };
+        let (s, h, _) = page(f.addr, "GET", "/", "", "");
+        check(s, h);
+        let (s, h, _) = page(f.addr, "GET", "/app.js", "", "");
+        check(s, h);
+        let (s, h, _) = page(f.addr, "GET", "/nope", "", "");
+        check(s, h);
+        let (s, h, _) = page(f.addr, "GET", "/api/signin", "", "");
+        check(s, h);
+        let (s, h, _) = send(f.addr, "GET / HTTP/1.1\r\nHost: evil.example\r\nSec-Fetch-Site: same-origin\r\n\r\n");
+        check(s, h);
+        let (s, h, _) = page(f.addr, "GET", "/api/me", "Sec-Fetch-Site: cross-site\r\n", "");
+        check(s, h);
+        let (s, h, _) = page(f.addr, "POST", "/api/signin", "", &json!({ "token": person }).to_string());
+        check(s, h.clone());
+        let cookie = cookie_of(&h);
+        let (s, h, _) = page(f.addr, "POST", "/api/signin", "", &json!({ "token": "0000" }).to_string());
+        check(s, h);
+        let (s, h, _) = page(f.addr, "POST", "/api/signin", "", &json!({ "token": agent }).to_string());
+        check(s, h);
+        let (s, h, _) = page(f.addr, "GET", "/api/me", &format!("Cookie: {cookie}\r\n"), "");
+        check(s, h);
+        let (s, h, _) = page(f.addr, "GET", "/api/me", "", "");
+        check(s, h);
+        let (s, h, _) = call_page(f.addr, &cookie, "channel.list", json!({}));
+        check(s, h);
+        let (s, h, _) = call_page(f.addr, &cookie, "guide", json!({}));
+        check(s, h);
+        let (s, h, _) = page(f.addr, "POST", "/api/signout", &format!("Cookie: {cookie}\r\n"), "");
+        check(s, h);
+        assert_eq!(seen, vec![200, 200, 404, 405, 403, 403, 200, 401, 403, 200, 401, 200, 200, 200], "every reply was checked");
+    }
+
+    #[test]
+    fn a_host_that_only_starts_with_the_loopback_name_is_403() {
+        let f = fixture("host-prefix");
+        for host in ["127.0.0.1.evil.example", "127.0.0.1.", "127.0.0.1:", "127.0.0.1:x", "evil.example:8711"] {
+            let raw = format!("GET /api/me HTTP/1.1\r\nHost: {host}\r\nSec-Fetch-Site: same-origin\r\n\r\n");
+            let (status, head, body) = send(f.addr, &raw);
+            assert_eq!(status, 403, "{host}: {head}");
+            assert!(body.contains("does not answer to"), "{body}");
+        }
+    }
+
+    #[test]
+    fn two_sign_ins_with_one_token_get_two_random_cookie_values() {
+        let f = fixture("cookies");
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let first = sign_in(f.addr, &token);
+        let second = sign_in(f.addr, &token);
+        for cookie in [&first, &second] {
+            let value = cookie.strip_prefix("aoide_session=").unwrap_or_else(|| panic!("{cookie}"));
+            assert_eq!(value.len(), 64, "{cookie}");
+            assert!(value.bytes().all(|c| c.is_ascii_hexdigit()), "{cookie}");
+        }
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn the_sign_out_cookie_clears_with_the_sign_in_attributes() {
+        let f = fixture_with_hosts("clear", vec!["tunnel.example".to_string()]);
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let body = json!({ "token": token }).to_string();
+        let raw = format!(
+            "POST /api/signin HTTP/1.1\r\nHost: tunnel.example:443\r\nSec-Fetch-Site: same-origin\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let (status, head, _) = send(f.addr, &raw);
+        assert_eq!(status, 200, "{head}");
+        let signed_in = head.lines().find(|l| l.starts_with("Set-Cookie: ")).unwrap().to_string();
+        let cookie = cookie_of(&head);
+        let raw = format!(
+            "POST /api/signout HTTP/1.1\r\nHost: tunnel.example:443\r\nSec-Fetch-Site: same-origin\r\nCookie: {cookie}\r\nContent-Length: 0\r\n\r\n"
+        );
+        let (status, head, body) = send(f.addr, &raw);
+        assert_eq!((status, body.as_str()), (200, "{}"), "{head}");
+        assert_promised_headers(status, &head);
+        let cleared = head.lines().find(|l| l.starts_with("Set-Cookie: ")).unwrap();
+        let attrs = |line: &str| -> Vec<String> {
+            line.split(';').skip(1).map(|a| a.trim().to_string()).filter(|a| !a.starts_with("Max-Age")).collect()
+        };
+        assert!(cleared.starts_with("Set-Cookie: aoide_session=;") && cleared.contains("Max-Age=0"), "{cleared}");
+        assert_eq!(attrs(&signed_in), attrs(cleared), "the clearing cookie keeps every attribute");
+        assert!(cleared.ends_with("; Secure"), "{cleared}");
+    }
+
+    #[test]
+    fn a_call_without_a_tool_is_400() {
+        let f = fixture("no-tool");
+        let _g = env_guard(&f.state);
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let cookie = sign_in(f.addr, &token);
+        let (status, _, body) = page(f.addr, "POST", "/api/call", &format!("Cookie: {cookie}\r\n"), &json!({ "arguments": {} }).to_string());
+        assert_eq!((status, body.as_str()), (400, "{}"));
+    }
+
+    #[test]
+    fn an_unreadable_tokens_file_is_401_and_the_session_survives() {
+        let f = fixture("unreadable");
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let auth = format!("Cookie: {}\r\n", sign_in(f.addr, &token));
+        assert_eq!(page(f.addr, "GET", "/api/me", &auth, "").0, 200);
+        let good = std::fs::read(&f.tokens).unwrap();
+        std::fs::write(&f.tokens, b"{ not json").unwrap();
+        assert_eq!(page(f.addr, "GET", "/api/me", &auth, "").0, 401, "an unreadable file opens nothing");
+        std::fs::write(&f.tokens, &good).unwrap();
+        assert_eq!(page(f.addr, "GET", "/api/me", &auth, "").0, 200, "the same cookie works once the file is restored");
+    }
+
+    /// Eight waits open on the page: a ninth wait is a 503, and a read still answers.
+    #[test]
+    fn eight_open_waits_on_the_page_leave_its_reads_answered() {
+        let f = fixture("page-cap");
+        let _g = env_guard(&f.state);
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let cookie = sign_in(f.addr, &token);
+        let waiters: Vec<_> = (0..PER_CALLER)
+            .map(|_| {
+                let cookie = cookie.clone();
+                let addr = f.addr;
+                std::thread::spawn(move || call_page(addr, &cookie, "channel.wait", json!({ "timeout": 3 })).0)
+            })
+            .collect();
+        let started = Instant::now();
+        while f.shared.busy.lock().unwrap().get("ana").map_or(0, |b| b.wait) < PER_CALLER {
+            assert!(started.elapsed() < Duration::from_secs(10), "the eight waits never went in flight");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(call_page(f.addr, &cookie, "channel.wait", json!({ "timeout": 0 })).0, 503, "a ninth wait");
+        let (status, _, body) = call_page(f.addr, &cookie, "channel.list", json!({}));
+        assert_eq!((status, json_of(&body)["status"].as_str()), (200, Some("ok")), "a read on the page");
+        for w in waiters {
+            assert_eq!(w.join().unwrap(), 200);
+        }
+    }
+
+    /// Eight other calls held: a ninth is a 503 on the page, a wait still runs.
+    #[test]
+    fn a_ninth_other_call_on_the_page_is_503_and_a_wait_is_not_taken() {
+        let f = fixture("page-other");
+        let _g = env_guard(&f.state);
+        let token = mcp_tokens::mint(&f.tokens, "ana", None, Level::Admin, 1).unwrap();
+        let cookie = sign_in(f.addr, &token);
+        let held: Vec<_> = (0..PER_CALLER).map(|_| f.shared.enter("ana", Call::Other).expect("a free slot")).collect();
+        assert_eq!(call_page(f.addr, &cookie, "channel.list", json!({})).0, 503, "a ninth other call");
+        assert_eq!(call_page(f.addr, &cookie, "channel.wait", json!({ "timeout": 0 })).0, 200, "a wait has its own slots");
+        drop(held);
+        assert_eq!(call_page(f.addr, &cookie, "channel.list", json!({})).0, 200, "a slot is free again");
     }
 }
