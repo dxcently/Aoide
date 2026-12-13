@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use aoide_protocol::caller::{with_net_caller, NetCaller, NetKind};
 use aoide_protocol::registry::{Command, Registry};
 use aoide_protocol::wire::JsonRpcResponse;
-use aoide_protocol::Invocation;
+use aoide_protocol::{Door, Invocation};
 use serde_json::Value;
 
 use crate::a2a::{parse_http_request, write_http_response_with, ConnGuard, HttpRequest, IN_FLIGHT, MAX_CONN};
@@ -26,9 +26,32 @@ use crate::mcp_tokens::{self, Token};
 /// The port `mcp serve --http` binds when `--port` is absent.
 pub const DEFAULT_PORT: u16 = 8711;
 
-/// Bounds reading one request. The handler runs after the read, so a
-/// `channel.wait` of up to 300 s is not cut by it.
-const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// The whole read of one request, from accept, must finish within this. The
+/// handler runs after the read, so a `channel.wait` of up to 300 s is not cut.
+const READ_BUDGET: Duration = Duration::from_secs(15);
+
+/// A reply must be written within this; a client that stops reading is dropped.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A read source that stops at one instant for the whole request: each read is
+/// bounded by what is left of the budget, so a client that trickles bytes cannot
+/// hold a connection past it.
+struct Deadline<R> {
+    inner: R,
+    stream: TcpStream,
+    until: Instant,
+}
+
+impl<R: io::Read> io::Read for Deadline<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "request read deadline"));
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        self.inner.read(buf)
+    }
+}
 
 /// The one route this door serves.
 const ROUTE: &str = "/mcp";
@@ -88,14 +111,16 @@ impl Reply {
 }
 
 fn handle_connection(stream: TcpStream, registry: &'static Registry, dispatch: DispatchFn, tokens: &Path) -> io::Result<()> {
-    stream.set_read_timeout(Some(READ_TIMEOUT))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
+    let until = Instant::now() + READ_BUDGET;
+    let source = Deadline { inner: stream.try_clone()?, stream: stream.try_clone()?, until };
+    let mut reader = BufReader::new(source);
     let mut writer = stream;
     let reply = match parse_http_request(&mut reader, Instant::now()) {
         Ok(req) => route(&req, registry, dispatch, tokens),
         Err(e) if e.idle => return Ok(()),
         Err(e) => Reply::empty(e.status),
     };
+    writer.set_write_timeout(Some(WRITE_TIMEOUT))?;
     write_http_response_with(&mut writer, reply.status, &reply.body, &reply.extra)
 }
 
@@ -128,15 +153,15 @@ fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, t
     };
     let net = net_caller(&held);
     let call = |inv: &Invocation| with_net_caller(net.clone(), || dispatch(inv));
-    match handle_scoped(&body, registry, call, &is_channel) {
+    match handle_scoped(&body, registry, call, &in_scope) {
         Some(resp) => Reply::json(200, &resp),
         None => Reply { status: 202, body: Vec::new(), extra: Vec::new() },
     }
 }
 
-/// The kind of command this door offers and calls: the channel tools only.
-fn is_channel(c: &Command) -> bool {
-    c.kind == "channel"
+/// The commands this door offers and calls: channel-kind commands that open to MCP.
+fn in_scope(c: &Command) -> bool {
+    c.kind == "channel" && c.opens(Door::Mcp)
 }
 
 /// The identity a token's call acts as. A person's token is that person.
@@ -392,5 +417,87 @@ mod tests {
         let ch = store.channel_id("general").unwrap();
         let last = store.read(ch, "ana", 0, 10).unwrap().pop().unwrap();
         assert_eq!((last.author.as_str(), last.person.as_str(), last.text.as_str()), ("ana", "ana", "as the person"));
+    }
+
+    /// A request whose `Origin` line is empty is still a browser's: 403.
+    #[test]
+    fn an_empty_origin_line_is_403() {
+        let f = fixture("origin-empty");
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let (status, _, _) = post(f.addr, Some(&token), "Origin:\r\n", &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
+        assert_eq!(status, 403);
+    }
+
+    /// A later `Origin` line cannot clear an earlier one: 403.
+    #[test]
+    fn a_later_empty_origin_line_does_not_clear_an_earlier_one() {
+        let f = fixture("origin-later");
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let (status, _, _) = post(
+            f.addr,
+            Some(&token),
+            "Origin: x\r\nOrigin:\r\n",
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+        );
+        assert_eq!(status, 403);
+    }
+
+    /// The token is checked before the body is parsed: a body that is not JSON
+    /// from a caller with no token, or the wrong one, is 401, never 400.
+    #[test]
+    fn auth_is_checked_before_the_body_is_parsed() {
+        let f = fixture("auth-first");
+        let not_json = "this is not json";
+        let (status, _, _) = send(
+            f.addr,
+            &format!("POST /mcp HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{not_json}", not_json.len()),
+        );
+        assert_eq!(status, 401, "no token");
+        let (status, _, _) = send(
+            f.addr,
+            &format!(
+                "POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer 0000\r\nContent-Length: {}\r\n\r\n{not_json}",
+                not_json.len()
+            ),
+        );
+        assert_eq!(status, 401, "wrong token");
+    }
+
+    /// `channel.create` is channel-kind but closed to MCP: the same unknown-tool
+    /// error `guide` gets, and no channel is created.
+    #[test]
+    fn channel_create_over_the_door_is_an_unknown_tool_and_creates_nothing() {
+        let f = fixture("create");
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let _g = env_guard(&f.state);
+        let (status, _, body) = post(
+            f.addr,
+            Some(&token),
+            "",
+            &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "channel.create", "arguments": { "name": "newroom" } } }),
+        );
+        assert_eq!(status, 200);
+        let resp: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(resp["error"]["code"], -32602, "{resp}");
+        let store = Store::open(&f.state.join("channels.db")).unwrap();
+        assert!(store.channel_id("newroom").is_err(), "no channel was created");
+    }
+
+    /// A client that sends headers and then stalls is answered within the read
+    /// budget (a 400), and a normal request on a new connection still succeeds.
+    /// This takes about the budget, 15 s.
+    #[test]
+    fn a_stalled_request_is_cut_within_the_read_budget() {
+        let f = fixture("stall");
+        let token = mcp_tokens::mint(&f.tokens, "claude-7", Some("ana"), 1).unwrap();
+        let started = Instant::now();
+        let mut conn = TcpStream::connect(f.addr).unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+        conn.write_all(b"POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer t\r\nContent-Length: 1000\r\n\r\n0123456789").unwrap();
+        let mut buf = String::new();
+        let _ = conn.read_to_string(&mut buf);
+        assert!(started.elapsed() < Duration::from_secs(20), "cut after {:?}", started.elapsed());
+        assert!(buf.starts_with("HTTP/1.1 400"), "{buf}");
+        assert_eq!(list_names(f.addr, &token).len(), 8, "the next request succeeds");
     }
 }

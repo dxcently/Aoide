@@ -248,12 +248,21 @@ terminal's rights to its remote callers.
   header. It checks the bearer token before it parses JSON, and reads the
   token file on every request. It offers and calls only commands of kind
   `channel`, each inside `with_net_caller`, so the gate and the audit apply
-  as on stdio. Connections share A2A's cap (`MAX_CONN`) and its slot count.
+  as on stdio. Each server process holds at most `MAX_CONN` connections, and a
+  waiting `channel.wait` holds one. A request's whole read must finish within
+  15 s of accept (`READ_BUDGET`), and a reply must be written within 30 s
+  (`WRITE_TIMEOUT`). The audit line of a network call names the token's agent
+  and person (`[claude-7 for ana] ...`, or `[ana] ...` for a person's token).
 - `mcp_tokens` — the door's tokens: one per agent or per person, minted by
   `aoide mcp token add` and stored as SHA-256 hashes in
   `<state dir>/mcp-tokens.json` (mode 0600). The text is shown once, at minting.
-  `aoide mcp token add|list|remove` are Cli-only and refuse an attested agent
-  session.
+  `aoide mcp token add|list|remove` are Cli-only. `add` and `remove` refuse
+  unless a person is calling: they refuse a sealed agent session, and they
+  refuse when aoided cannot be asked, since then no check is possible. The
+  mint's message is withheld from the audit log, which keeps the text out of
+  `$AOIDE_ROOT/log`. A process of the same user that writes the token file
+  directly is not stopped by this guard: the same residual as every same-user
+  file until agents run as their own users.
 - `a2a` — the serve half of A2A (JSON-RPC/HTTP/SSE); the client half stays in
   `aoide-client`. Both `message/send` arms park what they are given and deliver
   nothing, so neither files into the mailbase (messaging plan P-M1,

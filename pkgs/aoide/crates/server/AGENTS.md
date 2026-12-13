@@ -98,7 +98,20 @@ a2a spawn probe needs `/bin/sh` + `printf`'s byte-exact output.
   `aoide-channels`' `caller()` reads first. A process that was itself launched
   under a sealed session does not lend that session's rights here: the caller
   is the token's agent or person, not the launcher. Its `Door::Mcp` gate and
-  `can_approve` rules are the stdio door's, unchanged.
+  `can_approve` rules are the stdio door's, unchanged. A call is in scope only
+  when it is `kind == "channel"` AND opens to MCP, and the scope is checked on
+  the command the call resolves to. The audit line of a network call names the
+  token's agent and person. Each process holds at most `MAX_CONN` connections,
+  and a request's whole read has a 15 s budget (`READ_BUDGET`, enforced per read
+  by `Deadline`), with a 30 s write timeout.
+- **Minting is a person's act, and the guard fails closed** (`mcp_tokens.rs`).
+  `mcp token add` and `remove` pass `refuse_unless_person`: an agent session
+  is refused, and so is a caller when aoided does not answer (it cannot be
+  asked for its seal key). A process of the same user that writes
+  `mcp-tokens.json` directly is not stopped by the guard, the same residual as
+  every same-user file until agents run as their own users. The mint's message
+  is withheld from the audit log by its path (`is_token_mint` in the CLI's
+  dispatch).
 - **`mcp::serve_stdio`'s channel socket is the MCP subprocess's own,
   never `aoided`'s** (P-M5c-2, `docs/architecture/CLAUDE-CHANNEL-PROOF.md`):
   bound only when `AOIDE_SESSION_ID` is set and non-empty, for the lifetime

@@ -222,8 +222,8 @@ pub(crate) fn handle_scoped<D: Fn(&Invocation) -> Outcome>(
             let params = req.get("params").cloned().unwrap_or(Value::Null);
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-            let in_scope = registry.commands().any(|c| c.dotted() == name && scope(c));
-            match invocation_from_call(name, &arguments, registry).filter(|_| in_scope) {
+            let resolved = registry.commands().find(|c| c.dotted() == name).filter(|c| scope(c));
+            match resolved.and_then(|_| invocation_from_call(name, &arguments, registry)) {
                 Some(parsed) => {
                     let outcome = match parsed {
                         Ok(inv) => dispatch(&inv),

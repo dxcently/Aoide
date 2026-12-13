@@ -703,8 +703,6 @@ mod tests {
         assert_eq!(names, expected);
     }
 
-    /// The A2A card lists the commands that declare the A2A door, and only
-    /// those: `send` and `spawn` (U5). A2A still routes both by hand.
     /// `mcp serve --stdio --http` is one usage refusal, declared on the flags
     /// (`conflicts`) and enforced by `Command::invoke`, never by the handler.
     #[test]
@@ -723,6 +721,8 @@ mod tests {
         assert!(out.message.contains("http") && out.message.contains("stdio"), "{}", out.message);
     }
 
+    /// The A2A card lists the commands that declare the A2A door, and only
+    /// those: `send` and `spawn` (U5). A2A still routes both by hand.
     #[test]
     fn the_a2a_card_lists_the_commands_that_declare_a2a() {
         let r = crate::commands::all();

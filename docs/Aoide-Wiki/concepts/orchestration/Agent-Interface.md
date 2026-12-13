@@ -123,9 +123,12 @@ a conducted session.
 
 The HTTP door (`aoide mcp serve --http`, `pkgs/aoide/crates/server/src/
 mcp_http.rs`) is the network face of the channel tools. It binds loopback only
-and needs a token from `aoide mcp token add`, minted by a person. A token is
-for an agent, which acts for a person, or for a person. The door offers only
-the eight `channel` tools, and its callers never approve a gated send.
+and needs a token from `aoide mcp token add`. A token is for an agent, which
+acts for a person, or for a person. Minting and removing are refused unless a
+person is calling: a sealed agent session is refused, and so is any caller when
+aoided cannot be asked. A same-user process that writes the token file directly
+is not stopped by that guard, as with every same-user file. The door offers
+only the eight `channel` tools, and its callers never approve a gated send.
 
 ## Agent-first ergonomics
 

@@ -83,7 +83,11 @@ pub fn dispatch(inv: &Invocation) -> Outcome {
         daemon::EventClass::Audit,
         &cmd,
         status,
-        &audit_message(&inv.path, &cmd, status, &outcome.message),
+        &format!(
+            "{}{}",
+            net_prefix(aoide_protocol::caller::net_caller().as_ref()),
+            audit_message(&inv.path, &cmd, status, &outcome.message)
+        ),
     );
 
     // Mark gated commands so both doors surface the gate uniformly.
@@ -113,10 +117,30 @@ fn is_pair_ceremony(path: &[String]) -> bool {
     path.iter().any(|segment| segment == "pair")
 }
 
+/// Is this the command that mints an MCP token? Its message is the one place a
+/// token's text is printed, so it is withheld from the log by its path, the same
+/// way the pairing ceremony is.
+fn is_token_mint(path: &[String]) -> bool {
+    path == ["mcp", "token", "add"]
+}
+
+/// The audit prefix of a network call: the token's agent and person, so a line
+/// names who acted over the wire. A person's own token names the person once.
+fn net_prefix(net: Option<&aoide_protocol::caller::NetCaller>) -> String {
+    use aoide_protocol::caller::NetKind;
+    match net {
+        None => String::new(),
+        Some(c) if c.kind == NetKind::Person => format!("[{}] ", c.person),
+        Some(c) => format!("[{} for {}] ", c.agent, c.person),
+    }
+}
+
 /// The audit MESSAGE one dispatch writes.
 ///
 /// Every other command audits its outcome verbatim — this crate's whole
-/// record of what happened. The pairing ceremony does not, because its
+/// record of what happened. Two families do not: the pairing ceremony, and
+/// `mcp token add`, whose message carries the token's text once. The pairing
+/// ceremony does, because its
 /// envelopes carry ceremony secrets **in free text**: the requester's own SAS
 /// (`aoide_client::commands`'s "confirmation code {sas}" arms), the approver's
 /// reply SAS on its own commit, and whatever the operator typed at this door —
@@ -139,6 +163,8 @@ fn audit_message(path: &[String], cmd: &str, status: &str, message: &str) -> Str
             "{cmd} {status} — pairing ceremony: message withheld from the audit log \
              (it can carry a confirmation or reply code)"
         )
+    } else if is_token_mint(path) {
+        format!("{cmd} {status}: message withheld from the audit log (it carries a token)")
     } else {
         message.to_string()
     }
@@ -460,5 +486,31 @@ mod tests {
         assert_eq!(audited(&log, "session.codex.sync")["status"], "ok");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The mint's message carries the token once; its audit line never does. The
+    /// list's message is audited verbatim.
+    #[test]
+    fn the_token_mint_is_withheld_from_the_audit_log_and_the_list_is_not() {
+        let token = "ab".repeat(32);
+        let message = format!("token for claude-7: {token} (shown once; store it now)");
+        let (segs, cmd) = dotted(&["mcp", "token", "add"]);
+        let audited = audit_message(&segs, &cmd, "ok", &message);
+        assert!(!audited.contains(&token), "{audited}");
+        assert_eq!(audited, "mcp.token.add ok: message withheld from the audit log (it carries a token)");
+        let (segs, cmd) = dotted(&["mcp", "token", "list"]);
+        assert_eq!(audit_message(&segs, &cmd, "ok", &message), message);
+    }
+
+    /// A network call's audit prefix names the token's agent and person; a
+    /// person's own token names the person once; no network caller, no prefix.
+    #[test]
+    fn a_network_call_is_prefixed_with_its_agent_and_person() {
+        use aoide_protocol::caller::{NetCaller, NetKind};
+        let agent = NetCaller { agent: "claude-7".into(), person: "ana".into(), kind: NetKind::Agent };
+        let person = NetCaller { agent: "ana".into(), person: "ana".into(), kind: NetKind::Person };
+        assert_eq!(net_prefix(Some(&agent)), "[claude-7 for ana] ");
+        assert_eq!(net_prefix(Some(&person)), "[ana] ");
+        assert_eq!(net_prefix(None), "");
     }
 }

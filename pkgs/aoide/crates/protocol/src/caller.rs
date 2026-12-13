@@ -1,10 +1,10 @@
 //! The network caller: who a call that arrived over a network door acts for.
 //!
 //! A network door (the MCP HTTP door) authenticates its caller before it
-//! dispatches, then runs the one command inside [`with_net_caller`]. A command
-//! that asks who is calling (`aoide-channels`' `caller`) reads [`net_caller`]
-//! first, so a call over the wire acts as the token's agent and person. Nothing
-//! else reads the slot, and it is empty outside that one dispatch.
+//! dispatches, then runs the one command inside [`with_net_caller`]. Two readers
+//! read the slot: `aoide-channels`' `caller`, so a call over the wire acts as the
+//! token's agent and person, and the CLI's audit line, which names that agent
+//! and person. The slot is empty outside that one dispatch.
 
 use std::cell::RefCell;
 

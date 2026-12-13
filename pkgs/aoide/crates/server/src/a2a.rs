@@ -5256,7 +5256,10 @@ pub(crate) fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Resul
             } else if name.eq_ignore_ascii_case("authorization") {
                 bearer = extract_bearer(value);
             } else if name.eq_ignore_ascii_case("origin") {
-                origin = (!value.is_empty()).then(|| value.to_string());
+                // Any Origin line counts, even an empty one; the first one wins.
+                if origin.is_none() {
+                    origin = Some(value.to_string());
+                }
             } else if name.eq_ignore_ascii_case(aoide_storage::wire_auth::HEADER_NODE) {
                 signed_node = (!value.is_empty()).then(|| value.to_string());
             } else if name.eq_ignore_ascii_case(aoide_storage::wire_auth::HEADER_TIMESTAMP) {
