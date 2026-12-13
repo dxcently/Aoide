@@ -12,7 +12,8 @@ The one public type is `Store`. Its methods are the whole API:
 
 - Channels: `create_channel`, `dm`, `add_member`, `remove_member`,
   `channels`.
-- Messages: `post`, `read`, `seen`, `unread`, `wait`, `remove_message`.
+- Messages: `post`, `read`, `search`, `seen`, `unread`, `wait`,
+  `remove_message`.
 - Pins: `pin`, `unpin`, `pins`.
 - Members: `members` (a channel's member list), `peer` (the member a direct
   channel opens with, its person and kind copied from a shared channel).
@@ -28,6 +29,7 @@ The commands (`commands::register`, appended to the cli registry) are:
 | `channel add CHANNEL MEMBER [--person] [--agent] [--read-only]` | act | Cli, Daemon, Net | admin |
 | `channel post CHANNEL TEXT [--reply] [--ref]` | act | Cli, Daemon, Mcp, Net | member |
 | `channel read CHANNEL [--after] [--limit]` | list | Cli, Daemon, Mcp, Net | read-only |
+| `channel search QUERY [--before N]` | list | Cli, Daemon, Mcp, Net | read-only |
 | `channel unread` | list | Cli, Daemon, Mcp, Net | read-only |
 | `channel seen CHANNEL NUMBER` | act | Cli, Daemon, Mcp, Net | read-only |
 | `channel wait [--timeout]` | watch | Cli, Daemon, Mcp, Net | read-only |
@@ -60,3 +62,10 @@ re-reads the file every 250 ms, so a post from another process is seen within
 that bound. The commands open the file once per invocation. Cursors, unread
 counts and mentions are plain queries over the message, member and mention
 tables, so no state is kept outside the file.
+
+A message's position is its `messages` rowid: one integer, global insertion
+order, because `post` takes the write lock before it inserts. Position is not
+a field of a message. It leaves the store only as `next`, the value a search
+passes back as `--before` to read the page after. `search` reads message text
+in position order, newest first, until a page is full, so its cost grows with
+the whole store, not with the caller's channels.

@@ -590,3 +590,110 @@ fn r13_a_stored_name_with_a_colon_still_resolves_by_name() {
     let s = Store::open(&path).unwrap();
     assert!(s.channel_id("ops:team").is_ok());
 }
+
+// Rule 16: search finds messages holding a plain substring, in channels the caller may read, newest
+// first, 50 a page. `next` is the position to pass back as `before`.
+
+#[test]
+fn r16_search_finds_across_readable_channels_newest_first() {
+    let s = store();
+    let general = with_bo(&s);
+    let ops = s.create_channel(&who("ana"), "ops", "").unwrap();
+    s.add_member(ops, "ana", &who("bo"), true, true).unwrap();
+    s.post(general, "ana", "release notes draft", None, None).unwrap();
+    s.post(ops, "ana", "no match here", None, None).unwrap();
+    s.post(ops, "ana", "the release notes are out", None, None).unwrap();
+    s.post(general, "ana", "later: release notes", None, None).unwrap();
+    let (found, next) = s.search("bo", "release notes", None).unwrap();
+    assert_eq!(next, None);
+    let texts: Vec<&str> = found.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, vec!["later: release notes", "the release notes are out", "release notes draft"]);
+}
+
+#[test]
+fn r16_search_never_returns_a_channel_the_caller_is_not_in_or_cannot_read() {
+    let s = store();
+    let general = with_bo(&s);
+    let private = s.create_channel(&who("ana"), "private", "").unwrap();
+    s.add_member(private, "ana", &who("cy"), false, true).unwrap();
+    s.post(general, "ana", "secret plan", None, None).unwrap();
+    s.post(private, "ana", "secret plan", None, None).unwrap();
+    assert_eq!(s.search("bo", "secret", None).unwrap().0.len(), 1);
+    assert!(s.search("cy", "secret", None).unwrap().0.is_empty(), "a member without read");
+    assert!(s.search("dee", "secret", None).unwrap().0.is_empty(), "a stranger");
+}
+
+#[test]
+fn r16_percent_underscore_and_backslash_match_themselves() {
+    let s = store();
+    let c = with_bo(&s);
+    for text in ["100%", "1000", "a_b", "axb", r"a\b"] {
+        s.post(c, "ana", text, None, None).unwrap();
+    }
+    let texts = |q: &str| -> Vec<String> {
+        s.search("bo", q, None).unwrap().0.into_iter().map(|m| m.text).collect()
+    };
+    assert_eq!(texts("0%"), vec!["100%"]);
+    assert_eq!(texts("%"), vec!["100%"]);
+    assert!(texts("0%x").is_empty());
+    assert_eq!(texts("a_b"), vec!["a_b"]);
+    assert_eq!(texts(r"\"), vec![r"a\b"]);
+}
+
+#[test]
+fn r16_a_removed_message_is_not_found() {
+    let s = store();
+    let c = with_bo(&s);
+    s.post(c, "bo", "the gone line", None, None).unwrap();
+    s.remove_message(c, "bo", 1).unwrap();
+    assert!(s.search("bo", "gone", None).unwrap().0.is_empty());
+}
+
+#[test]
+fn r16_search_ignores_ascii_case() {
+    let s = store();
+    let c = with_bo(&s);
+    s.post(c, "ana", "Deploy Now", None, None).unwrap();
+    assert_eq!(s.search("bo", "deploy NOW", None).unwrap().0.len(), 1);
+}
+
+#[test]
+fn r16_paging_with_next_walks_every_hit_once() {
+    let s = store();
+    let c = with_bo(&s);
+    for i in 0..120 {
+        s.post(c, "ana", &format!("hit {i}"), None, None).unwrap();
+    }
+    let mut pages: Vec<(usize, Option<i64>)> = Vec::new();
+    let mut seen: Vec<i64> = Vec::new();
+    let mut before = None;
+    for _ in 0..5 {
+        let (page, next) = s.search("bo", "hit", before).unwrap();
+        pages.push((page.len(), next));
+        seen.extend(page.iter().map(|m| m.number));
+        match next {
+            Some(p) => before = Some(p),
+            None => break,
+        }
+    }
+    assert_eq!(pages.iter().map(|p| p.0).collect::<Vec<_>>(), vec![50, 50, 20]);
+    assert_eq!(pages.last().map(|p| p.1), Some(None), "the last page has no next");
+    assert_eq!(seen.first(), Some(&120), "newest first");
+    let mut unique = seen.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 120, "no number twice");
+    assert_eq!(seen.len(), 120);
+}
+
+#[test]
+fn r16_a_page_of_exactly_fifty_has_no_next() {
+    let s = store();
+    let c = with_bo(&s);
+    for i in 0..50 {
+        s.post(c, "ana", &format!("hit {i}"), None, None).unwrap();
+    }
+    let (page, next) = s.search("bo", "hit", None).unwrap();
+    assert_eq!(page.len(), 50);
+    assert_eq!(next, None);
+}

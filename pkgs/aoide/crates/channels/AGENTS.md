@@ -66,6 +66,19 @@ Invariants an agent must hold while editing this crate. Each one has a test in
     with yourself (`NotAllowed`). `dm` takes the write lock before it looks, so
     two calls at once end with one channel and both get its id.
 
+16. `search` finds messages whose text holds the query as a plain substring,
+    matched without regard to ASCII case (SQLite `LIKE`). The query's `\`,
+    `%` and `_` are escaped and the pattern is bound as a parameter, so they
+    match themselves. Only messages in channels where the caller is a member
+    with read are searched, and a removed message is never found. Results are
+    newest first, 50 a page. `next` is the position of the last message of a
+    full page when more exist, else none. A page takes `before`, the position
+    to read below.
+17. A message's position is its `messages.rowid`. No message row is ever
+    deleted while position is the rowid: a removal blanks the row (rule 10).
+    Nothing runs `VACUUM`, which may renumber rowids of a table without an
+    integer primary key.
+
 Dependencies: `rusqlite` and `serde` for the store; `aoide-protocol`,
 `aoide-storage` and `serde_json` for the `commands` module, which is the only
 code that reads them. Add nothing else.

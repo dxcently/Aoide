@@ -15,6 +15,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 const MAX_TEXT_BYTES: usize = 16384;
 const MAX_READ: usize = 200;
+const SEARCH_PAGE: usize = 50;
 /// Longest a `wait` sleeps before it re-reads the file. A post from another
 /// process never signals this handle's condvar, so the poll is what sees it.
 const POLL: Duration = Duration::from_millis(250);
@@ -364,6 +365,37 @@ impl Store {
             member,
         )?;
         keys.into_iter().map(|(c, n)| message_at(&conn, c, n)).collect()
+    }
+
+    /// Messages holding `query` as a plain substring in every channel `member`
+    /// may read, newest first. `before` is a position (`messages.rowid`). The
+    /// second value is the position to pass back for the next page, if any.
+    pub fn search(&self, member: &str, query: &str, before: Option<i64>) -> Result<(Vec<Message>, Option<i64>)> {
+        let conn = self.lock()?;
+        let escaped = query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let pattern = format!("%{escaped}%");
+        let mut st = conn
+            .prepare(
+                r"SELECT m.channel, m.number, m.rowid FROM messages m
+                  WHERE m.removed = 0 AND m.text LIKE ?2 ESCAPE '\'
+                    AND (?3 IS NULL OR m.rowid < ?3)
+                    AND EXISTS (SELECT 1 FROM members mb
+                                WHERE mb.channel = m.channel AND mb.id = ?1 AND mb.read = 1)
+                  ORDER BY m.rowid DESC LIMIT 51",
+            )
+            .map_err(db)?;
+        let rows: Vec<(i64, i64, i64)> = st
+            .query_map(params![member, pattern, before], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(db)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(db)?;
+        let next = (rows.len() > SEARCH_PAGE).then(|| rows[SEARCH_PAGE - 1].2);
+        let msgs: Vec<Message> = rows
+            .iter()
+            .take(SEARCH_PAGE)
+            .map(|&(c, n, _)| message_at(&conn, c, n))
+            .collect::<Result<_>>()?;
+        Ok((msgs, next))
     }
 
     pub fn wait(&self, member: &str, timeout: Duration) -> Result<Vec<Message>> {

@@ -210,6 +210,19 @@ pub fn register(r: &mut Registry) {
         level: Level::Member,
         kind: "channel", verb: "act",
     ));
+    r.insert(cmd!(
+        path: ["channel", "search"],
+        summary: "Find messages holding QUERY in every channel you can read, newest first, 50 a page. `next` in the answer is the --before of the following page.",
+        args: [arg!("query", "string", true, "The text to find: a plain substring, matched without regard to ASCII case.")],
+        flags: [flag!("before", "int", "Only messages before this position: the `next` of the page before.", value: "position")],
+        gated: false,
+        implemented: true,
+        handler: handle_search,
+        examples: ["channel search \"release notes\"", "channel search deploy --before 4120"],
+        doors: &[Door::Cli, Door::Daemon, Door::Mcp, Door::Net],
+        level: Level::ReadOnly,
+        kind: "channel", verb: "list",
+    ));
 }
 
 /// The store file: `channels.db` under the state dir `aoide-storage` resolves.
@@ -376,6 +389,22 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
 
 fn int(inv: &Invocation, name: &str) -> Option<i64> {
     inv.flags.get(name).and_then(|v| v.parse().ok())
+}
+
+/// An int flag: absent is `Ok(None)`; present and not an integer is a taught usage refusal.
+fn int_flag(inv: &Invocation, name: &str) -> Result<Option<i64>, Outcome> {
+    match inv.flags.get(name) {
+        None => Ok(None),
+        Some(value) => value.parse::<i64>().map(Some).map_err(|_| {
+            Outcome::refuse(
+                inv.dotted(),
+                RefusalKind::Usage,
+                format!("`--{name}` takes a whole number, not `{}`.", visible(value)),
+                "the flag is a position or a count",
+                Fix::Run(format!("aoide {} --{name} <number>", inv.path.join(" "))),
+            )
+        }),
+    }
 }
 
 /// `n` of an `id:<n>` address, when the rest parses as a base-10 integer; any
@@ -630,6 +659,37 @@ fn dm_refusal(inv: &Invocation, who: &Who, other: &str, e: &Error) -> Outcome {
             Fix::None("ask your person to open it"),
         ),
         _ => refuse_error(inv, who, &[], Some(other), e),
+    }
+}
+
+fn handle_search(inv: &Invocation) -> Outcome {
+    run(inv, search)
+}
+
+fn search(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
+    let query = &inv.args[0];
+    if query.len() > 256 {
+        return Outcome::refuse(
+            inv.dotted(),
+            RefusalKind::Usage,
+            "The query is longer than 256 bytes.",
+            "a search takes a short phrase",
+            Fix::None("search for a shorter phrase"),
+        );
+    }
+    let before = match int_flag(inv, "before") {
+        Ok(before) => before,
+        Err(refusal) => return refusal,
+    };
+    match store.search(&who.id, query, before) {
+        Ok((msgs, next)) => {
+            let n = msgs.len();
+            let plural = if n == 1 { "" } else { "s" };
+            let more = next.map(|p| format!(", more with --before {p}")).unwrap_or_default();
+            Outcome::ok(inv.dotted(), format!("{n} message{plural} matching{more}"))
+                .with_data(json!({ "messages": msgs, "next": next }))
+        }
+        Err(e) => refuse_error(inv, who, &[], None, &e),
     }
 }
 
@@ -981,5 +1041,50 @@ mod tests {
         let stranger = members(&who("cy"), &s, &inv(&["channel", "members"], &[addr.as_str()], &[]));
         assert_eq!(stranger.status_str(), "error");
         assert!(stranger.message_str().contains("among yours"), "{}", stranger.message_str());
+    }
+
+    #[test]
+    fn search_answers_messages_and_next() {
+        let s = store();
+        with_general(&s);
+        for i in 0..51 {
+            s.post(1, "ana", &format!("hit {i}"), None, None).unwrap();
+        }
+        let out = search(&who("bo"), &s, &inv(&["channel", "search"], &["hit"], &[]));
+        out.outcome_ok();
+        assert_eq!(out.data_len("messages"), 50);
+        assert!(out.data.as_ref().unwrap()["next"].is_i64(), "{:?}", out.data);
+        assert!(out.message_str().starts_with("50 messages matching, more with --before "), "{}", out.message_str());
+    }
+
+    #[test]
+    fn a_query_over_256_bytes_is_a_usage_refusal() {
+        let s = store();
+        let long = "x".repeat(257);
+        let out = search(&who("bo"), &s, &inv(&["channel", "search"], &[long.as_str()], &[]));
+        assert_eq!(out.status, Status::Usage);
+        assert_eq!(refusal_kind(&out), "usage");
+        let edge = "x".repeat(256);
+        search(&who("bo"), &s, &inv(&["channel", "search"], &[edge.as_str()], &[])).outcome_ok();
+    }
+
+    #[test]
+    fn a_before_that_is_not_a_number_is_a_usage_refusal() {
+        let s = store();
+        let out = search(&who("bo"), &s, &inv(&["channel", "search"], &["hit"], &[("before", "soon")]));
+        assert_eq!(out.status, Status::Usage);
+        assert_eq!(refusal_kind(&out), "usage");
+        assert!(out.message_str().contains("`--before` takes a whole number, not `soon`."), "{}", out.message_str());
+        let fix = out.data.as_ref().unwrap()["refusal"]["fix"]["run"].as_str().unwrap();
+        assert_eq!(fix, "aoide channel search --before <number>");
+    }
+
+    #[test]
+    fn a_blank_query_is_refused_by_the_registry() {
+        let mut r = aoide_protocol::registry::Registry::new();
+        register(&mut r);
+        let i = inv(&["channel", "search"], &["  "], &[]);
+        let out = r.get(&i.path).expect("channel search is registered").invoke("aoide", &i);
+        assert_eq!(out.status, Status::Usage, "{out:?}");
     }
 }
