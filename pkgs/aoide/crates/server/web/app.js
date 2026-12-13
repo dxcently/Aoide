@@ -139,8 +139,9 @@ function guard(fn) {
 
 function sleep(ms, signal) {
   return new Promise((resolve) => {
-    const t = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true });
+    const stop = () => { clearTimeout(t); resolve(); };
+    const t = setTimeout(() => { signal.removeEventListener("abort", stop); resolve(); }, ms);
+    signal.addEventListener("abort", stop, { once: true });
   });
 }
 
@@ -295,7 +296,8 @@ async function loadChannels(signal) {
   const next = r.data.channels;
   const changed = JSON.stringify(next) !== JSON.stringify(state.channels);
   state.channels = next;
-  if (state.next == null && Number.isInteger(r.data.next)) state.next = r.data.next;
+  const n = r.data.next;
+  if (Number.isInteger(n) && (state.next == null || n < state.next)) state.next = n;
   if (changed) { renderRail(); renderHead(); }
   return true;
 }
@@ -328,13 +330,21 @@ function atEnd() {
   return box.scrollHeight - box.scrollTop - box.clientHeight < 80;
 }
 
+let marking = false;
+
 async function markSeen(signal) {
-  const c = openChannel();
-  const last = held();
-  if (!c || last === 0 || (state.seenTo.get(c.id) || 0) >= last || !messagesShown() || !atEnd()) return;
-  const r = await call("channel.seen", { channel: target(c), number: last }, signal);
-  if (!refusalOf(r)) state.seenTo.set(c.id, last);
-  await loadChannels(signal);
+  if (marking) return;
+  marking = true;
+  try {
+    const c = openChannel();
+    const last = held();
+    if (!c || last === 0 || (state.seenTo.get(c.id) || 0) >= last || !messagesShown() || !atEnd()) return;
+    const r = await call("channel.seen", { channel: target(c), number: last }, signal);
+    if (!refusalOf(r)) state.seenTo.set(c.id, last);
+    await loadChannels(signal);
+  } finally {
+    marking = false;
+  }
 }
 
 async function open(id) {
@@ -345,6 +355,7 @@ async function open(id) {
   state.members = [];
   clearRefusal($("composer-refusal"));
   clearRefusal($("pins-refusal"));
+  clearRefusal($("member-refusal"));
   renderRail();
   renderHead();
   renderMessages(true);
@@ -383,6 +394,7 @@ async function loadMembers(signal) {
   if (state.open !== c.id) return;
   const refusal = refusalOf(r);
   if (refusal) { showRefusal($("member-refusal"), refusal); return; }
+  clearRefusal($("member-refusal"));
   state.members = r.data.members;
   renderMembers();
 }
@@ -421,7 +433,9 @@ async function search(more) {
   if (!query) return;
   const args = { query };
   if (more && state.foundNext != null) args.before = state.foundNext;
+  const me = state.me;
   const r = await call("channel.search", args);
+  if (state.me !== me) return;
   const refusal = refusalOf(r);
   setTab("search");
   if (!WIDE.matches) setView("side");
@@ -467,6 +481,7 @@ async function liveLoop(signal) {
         good = state.next != null;
       } else {
         const r = await call("channel.wait", { after: state.next, timeout: WAIT_SECONDS }, signal);
+        if (signal.aborted) return;
         good = r.status === "ok" && Boolean(r.data) && Number.isInteger(r.data.next);
         if (good) state.next = r.data.next;
         await refresh(signal);
@@ -643,6 +658,7 @@ async function send() {
     box.value = "";
     if (state.open !== c.id) return;
     const got = await readFrom(target(c), before);
+    if (state.open !== c.id) return;
     mergeMessages(got.messages || []);
     mergeMessages([r.data]);
     renderMessages(true);

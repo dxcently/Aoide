@@ -66,7 +66,8 @@ through `transport`. They are the only seams; `?mock` swaps `transport` for
   sign-out write none.
 - One loop runs while signed in. It keeps one `channel.wait` (30 s) in flight
   from a position: the `next` of the first `channel.list`, then the `next` of
-  each wait. On each return it runs `channel.list` and a `channel.read` of the
+  each wait. A `channel.list` whose `next` is lower than the loop's position
+  replaces it, so the loop takes the lower of the two. On each return it runs `channel.list` and a `channel.read` of the
   open channel after its last number. A pass is never shorter than 1 s, and
   lasts 5 s after a failed wait. Sign-out aborts it, and a closed tab's wait
   ends at its timeout. Opening a channel reads it whole, then `channel.seen`
@@ -76,7 +77,8 @@ through `transport`. They are the only seams; `?mock` swaps `transport` for
 - Search covers every channel you can read, 50 a page, and a result opens its
   channel at that message.
 - A refusal prints `what`, `why`, `fix` beside what caused it: the composer,
-  the pins tab, the new-channel form, the member form.
+  the pins tab, the new-channel form, the member form, the search panel and
+  the sign-in form.
 - A reply is posted when a thread is open; a reply's thread is its root.
 - A DM is addressed as `id:<ChannelInfo.id>` in every `channel` argument; a
   named channel by its name. A DM's display name is never sent as a channel.
