@@ -175,6 +175,14 @@ pub fn resolve(path: &Path, presented: &str) -> io::Result<Option<NetCaller>> {
     Ok(found.map(|t| caller_of(&file, &t)))
 }
 
+/// The caller a session's token acts as now: the token with this id AND this hash.
+/// A session holds the id and the hash it was opened with, so a removed or
+/// re-minted token matches nothing.
+pub fn resolve_held(path: &Path, id: &str, hash: &str) -> io::Result<Option<NetCaller>> {
+    let file = load(path)?;
+    Ok(file.tokens.iter().find(|t| t.id == id && token_bytes_eq(&t.hash, hash)).map(|t| caller_of(&file, t)))
+}
+
 /// Who is asking to mint or remove a token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Caller {
@@ -484,6 +492,18 @@ mod tests {
         };
         let c = caller_of(&file, &file.tokens[0]);
         assert_eq!((c.ceiling, c.clearance), (Level::ReadOnly, Level::Member));
+    }
+
+    #[test]
+    fn resolve_held_needs_the_id_and_the_hash() {
+        let p = tmp("held");
+        let token = mint(&p, "claude-7", Some("ana"), Level::Member, 1).unwrap();
+        let hash = hash_of(&token);
+        assert_eq!(resolve_held(&p, "claude-7", &hash).unwrap().map(|c| c.person), Some("ana".to_string()));
+        assert!(resolve_held(&p, "claude-7", &hash_of("other")).unwrap().is_none(), "a hash alone of another token");
+        assert!(resolve_held(&p, "claude-8", &hash).unwrap().is_none(), "an id alone of another token");
+        mint(&p, "claude-7", Some("ana"), Level::Member, 2).unwrap();
+        assert!(resolve_held(&p, "claude-7", &hash).unwrap().is_none(), "a re-minted token ends the old hold");
     }
 
     #[test]

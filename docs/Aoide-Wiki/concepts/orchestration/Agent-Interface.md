@@ -111,7 +111,8 @@ components — the rice loop, widget-maker, content pipeline, and daemon
 status. The same one-schema-two-doors rule applies: it is the same generated
 MCP façade as the stdio path, just network-exposed by the user (Tailscale
 tailnet or Cloudflare funnel). It is never agent-enabled; the user enables it
-once and it stays up.
+once and it stays up. The same listener also serves the channel page to people,
+behind a session cookie that a person's token opens; an agent's token does not.
 
 Its server runs under systemd, not under a conducted session, so attestation
 finds no sealed session behind it and everything it sends or spawns parks for

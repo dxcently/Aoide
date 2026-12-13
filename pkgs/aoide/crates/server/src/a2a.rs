@@ -5119,6 +5119,15 @@ pub(crate) struct HttpRequest {
     /// or not at all" quartet above: the four `X-Aoide-*` headers are the
     /// signature, and this one is a field the signature COVERS.
     signed_mesh: Option<String>,
+    /// The `Host` header's raw value, every line joined with `", "`, so a
+    /// doubled `Host` can never equal one good name. The channel page's door
+    /// answers only the names it was started with.
+    pub(crate) host: Option<String>,
+    /// Every `Cookie` line's raw value, joined with `"; "`.
+    pub(crate) cookie: Option<String>,
+    /// The `Sec-Fetch-Site` header's raw value, every line joined with `", "`.
+    /// The page's API answers only `same-origin`.
+    pub(crate) sec_fetch_site: Option<String>,
 }
 
 /// Extract the bearer token from a raw `Authorization` header VALUE (the
@@ -5234,6 +5243,9 @@ pub(crate) fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Resul
     let mut signed_nonce: Option<String> = None;
     let mut signed_signature: Option<String> = None;
     let mut signed_mesh: Option<String> = None;
+    let mut host: Option<String> = None;
+    let mut cookie: Option<String> = None;
+    let mut sec_fetch_site: Option<String> = None;
     let mut header_count: usize = 0;
     loop {
         if header_count >= MAX_HEADERS {
@@ -5260,6 +5272,12 @@ pub(crate) fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Resul
                 if origin.is_none() {
                     origin = Some(value.to_string());
                 }
+            } else if name.eq_ignore_ascii_case("host") {
+                join_header(&mut host, value, ", ");
+            } else if name.eq_ignore_ascii_case("cookie") {
+                join_header(&mut cookie, value, "; ");
+            } else if name.eq_ignore_ascii_case("sec-fetch-site") {
+                join_header(&mut sec_fetch_site, value, ", ");
             } else if name.eq_ignore_ascii_case(aoide_storage::wire_auth::HEADER_NODE) {
                 signed_node = (!value.is_empty()).then(|| value.to_string());
             } else if name.eq_ignore_ascii_case(aoide_storage::wire_auth::HEADER_TIMESTAMP) {
@@ -5314,7 +5332,19 @@ pub(crate) fn parse_http_request<R: BufRead>(r: &mut R, start: Instant) -> Resul
         signed_nonce,
         signed_signature,
         signed_mesh,
+        host,
+        cookie,
+        sec_fetch_site,
     })
+}
+
+/// One header line joined to the value already held: the first line sets it, a
+/// repeat is appended with `sep`, so a repeated line never equals one good value.
+fn join_header(slot: &mut Option<String>, value: &str, sep: &str) {
+    *slot = Some(match slot.take() {
+        Some(held) => format!("{held}{sep}{value}"),
+        None => value.to_string(),
+    });
 }
 
 fn status_reason(status: u16) -> &'static str {
@@ -5339,8 +5369,19 @@ pub(crate) fn write_http_response<W: Write>(w: &mut W, status: u16, body: &[u8])
 
 /// [`write_http_response`] with `extra` header lines after `Connection: close`.
 pub(crate) fn write_http_response_with<W: Write>(w: &mut W, status: u16, body: &[u8], extra: &[(&str, String)]) -> std::io::Result<()> {
+    write_http_response_typed(w, status, "application/json", body, extra)
+}
+
+/// [`write_http_response_with`] with the content type named.
+pub(crate) fn write_http_response_typed<W: Write>(
+    w: &mut W,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    extra: &[(&str, String)],
+) -> std::io::Result<()> {
     let mut head = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n",
         status_reason(status),
         body.len(),
     );
@@ -8438,6 +8479,9 @@ mod tests {
         let audit_log = root.join("log");
         let body = serde_json::to_vec(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tasks/resubscribe", "params": { "id": "s1" } })).unwrap();
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
@@ -8505,6 +8549,9 @@ mod tests {
         }))
         .unwrap();
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
@@ -8595,6 +8642,9 @@ mod tests {
         }))
         .unwrap();
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
@@ -8677,6 +8727,9 @@ mod tests {
         }))
         .unwrap();
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "POST".to_string(),
             path: "/".to_string(),
@@ -9371,6 +9424,9 @@ mod tests {
         let canonical = aoide_storage::wire_auth::canonical_string("POST", path, &timestamp, nonce, body, mesh);
         let signature = aoide_storage::wire_auth::sign_hex(kp, canonical.as_bytes());
         HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "POST".to_string(),
             path: path.to_string(),
@@ -9416,6 +9472,9 @@ mod tests {
     #[test]
     fn verify_signed_request_with_no_headers_at_all_is_unsigned() {
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "POST".into(),
             path: "/".into(),
@@ -9440,6 +9499,9 @@ mod tests {
         // the other three — refused OUTRIGHT, never treated as "unsigned"
         // (the brief's "unsigned-but-claiming-paired refusal" case).
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "POST".into(),
             path: "/".into(),
@@ -14401,6 +14463,20 @@ mod tests {
         assert!(req.body.is_empty());
     }
 
+    #[test]
+    fn parse_http_request_captures_host_cookie_and_sec_fetch_site_and_joins_repeats() {
+        let raw = b"GET /api/me HTTP/1.1\r\nHost: 127.0.0.1:8711\r\nCookie: a=1\r\nCookie: aoide_session=x\r\nSec-Fetch-Site: same-origin\r\n\r\n";
+        let req = parse_http_request(&mut BufReader::new(std::io::Cursor::new(&raw[..])), Instant::now()).unwrap();
+        assert_eq!(req.host.as_deref(), Some("127.0.0.1:8711"));
+        assert_eq!(req.cookie.as_deref(), Some("a=1; aoide_session=x"));
+        assert_eq!(req.sec_fetch_site.as_deref(), Some("same-origin"));
+        let doubled = b"GET /api/me HTTP/1.1\r\nHost: 127.0.0.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: same-origin\r\nSec-Fetch-Site: same-origin\r\n\r\n";
+        let req = parse_http_request(&mut BufReader::new(std::io::Cursor::new(&doubled[..])), Instant::now()).unwrap();
+        assert_eq!(req.host.as_deref(), Some("127.0.0.1, 127.0.0.1"));
+        assert_eq!(req.sec_fetch_site.as_deref(), Some("same-origin, same-origin"));
+        assert_eq!(req.cookie, None);
+    }
+
     // ── Hostile-input regressions (security review, pre-commit) ─────────────
     //
     // All of these feed crafted bytes straight to `parse_http_request` via an
@@ -14545,6 +14621,9 @@ mod tests {
     #[test]
     fn streaming_method_only_matches_the_two_sse_methods_on_post_root() {
         let mk = |method: &str, path: &str, body: &str| HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: method.into(),
             path: path.into(),
@@ -14579,6 +14658,9 @@ mod tests {
         let registry = Registry::new();
         let (status, body, _) = route(
             &HttpRequest {
+                host: None,
+                cookie: None,
+                sec_fetch_site: None,
                 origin: None,
                 method: "GET".into(),
                 path: "/nope".into(),
@@ -14607,6 +14689,9 @@ mod tests {
 
         let (status, body, _) = route(
             &HttpRequest {
+                host: None,
+                cookie: None,
+                sec_fetch_site: None,
                 origin: None,
                 method: "GET".into(),
                 path: "/".into(),
@@ -14649,6 +14734,9 @@ mod tests {
 
         for bearer in [None, Some("anything".to_string())] {
             let req = HttpRequest {
+                host: None,
+                cookie: None,
+                sec_fetch_site: None,
                 origin: None,
                 method: "GET".into(),
                 path: "/.well-known/agent-card.json".into(),
@@ -14688,6 +14776,9 @@ mod tests {
     fn agent_card_get_with_token_and_no_bearer_is_stripped_to_exactly_three_keys() {
         let registry = Registry::new();
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "GET".into(),
             path: "/.well-known/agent-card.json".into(),
@@ -14734,6 +14825,9 @@ mod tests {
     fn agent_card_get_with_wrong_bearer_is_the_same_stripped_card() {
         let registry = Registry::new();
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "GET".into(),
             path: "/.well-known/agent-card.json".into(),
@@ -14770,6 +14864,9 @@ mod tests {
         let registry = Registry::new();
         let expected = agent_card_from_commands(registry.commands(), "127.0.0.1", 8710);
         let req = HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: "GET".into(),
             path: "/.well-known/agent-card.json".into(),
@@ -18587,6 +18684,9 @@ mod tests {
     /// One `HttpRequest` as the adapter's route sees it.
     fn mail_req(method: &str, path: &str, body: &[u8]) -> HttpRequest {
         HttpRequest {
+            host: None,
+            cookie: None,
+            sec_fetch_site: None,
             origin: None,
             method: method.to_string(),
             path: path.to_string(),

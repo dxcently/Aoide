@@ -21,12 +21,13 @@ use serde_json::json;
 pub fn register_mcp(r: &mut Registry) {
     r.insert(cmd!(
         path: ["mcp", "serve"],
-        summary: "Run the stdio MCP server; its tool list is generated from this schema.",
+        summary: "Run the MCP server over stdio, or over HTTP with the channel page; its tool list is generated from this schema.",
         args: [],
         flags: [
             flag!("stdio", "bool", "Serve over stdio (the per-session agent form).", conflicts: &["http"]),
-            flag!("http", "bool", "Serve HTTP on 127.0.0.1 only: the channel tools, behind an `mcp token`.", conflicts: &["stdio"]),
+            flag!("http", "bool", "Serve HTTP on 127.0.0.1 only: the channel tools behind an `mcp token`, and the channel page.", conflicts: &["stdio"]),
             flag!("port", "int", "The HTTP port for --http (default 8711)."),
+            flag!("host", "string", "Names the page answers to besides 127.0.0.1, comma-separated: the tunnel or Tailscale name in front of --http.", value: "names"),
         ],
         gated: false,
         implemented: true,

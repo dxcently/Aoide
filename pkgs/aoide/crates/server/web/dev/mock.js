@@ -108,9 +108,9 @@ export async function serve(method, path, body, signal) {
   if (path === "/api/me") return signedIn ? { code: 200, body: me } : { code: 401, body: null };
   if (path === "/api/signin") {
     signedIn = Boolean(body && body.token);
-    return { code: signedIn ? 204 : 401, body: null };
+    return signedIn ? { code: 200, body: {} } : { code: 401, body: null };
   }
-  if (path === "/api/signout") { signedIn = false; return { code: 204, body: null }; }
+  if (path === "/api/signout") { signedIn = false; return { code: 200, body: {} }; }
   if (path !== "/api/call") return { code: 404, body: null };
   if (!signedIn) return { code: 401, body: null };
   if (body.tool === "channel.wait") await wait((body.arguments.timeout || 60) * 1000, signal);

@@ -256,6 +256,13 @@ terminal's rights to its remote callers.
   15 s of accept (`READ_BUDGET`), and a reply must be written within 30 s
   (`WRITE_TIMEOUT`). The audit line of a network call names the token's agent
   and person (`[claude-7 for ana] ...`, or `[ana] ...` for a person's token).
+  The same listener also serves the channel page (`web`).
+- `web` — the channel page's door, on the `mcp_http` listener: the page at `/`
+  (its three files, embedded), and its API under `/api/*`, behind a session
+  cookie that a person's token opens. Each call a session makes dispatches as
+  `Door::Net` through the same gate and audit as `/mcp`. The session holds the
+  token's id and hash, in memory; the caller is rebuilt from the tokens file on
+  every request. Its rules are in `AGENTS.md`.
 - `mcp_tokens` — the door's tokens: one per agent or per person, minted by
   `aoide mcp token add` and stored as SHA-256 hashes in
   `<state dir>/mcp-tokens.json` (mode 0600). The text is shown once, at minting.

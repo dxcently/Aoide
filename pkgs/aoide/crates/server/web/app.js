@@ -479,6 +479,8 @@ $("signin").addEventListener("submit", async (e) => {
   if (res.code === 204 || res.code === 200) {
     clearRefusal($("signin-refusal"));
     await boot();
+  } else if (res.body && res.body.refusal) {
+    showRefusal($("signin-refusal"), res.body.refusal);
   } else {
     showRefusal($("signin-refusal"), { what: res.code === 401 ? "That token was not accepted." : "The server did not answer." });
   }

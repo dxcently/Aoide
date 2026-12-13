@@ -35,6 +35,7 @@ pub mod mcp;
 pub mod mcp_http;
 pub mod mcp_tokens;
 pub mod producers;
+pub mod web;
 
 /// A crate-wide lock serialising every test that mutates process-global env
 /// (`AOIDE_STAGE_DIR`, …) — mirrors `aoide::env_lock()` (root `src/lib.rs`),

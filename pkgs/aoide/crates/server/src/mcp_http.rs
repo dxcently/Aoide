@@ -6,6 +6,9 @@
 //! response, through the same per-message handler stdio uses. Each call runs
 //! inside `with_net_caller`, so the gate and the audit apply as on stdio. Only
 //! commands of kind `channel` are offered or callable here.
+//!
+//! The same listener serves the channel page and its API (`web`), which answer
+//! people behind a session cookie. `/mcp` is untouched by them.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufReader};
@@ -21,7 +24,7 @@ use aoide_protocol::wire::JsonRpcResponse;
 use aoide_protocol::{Door, Invocation};
 use serde_json::Value;
 
-use crate::a2a::{parse_http_request, write_http_response_with, ConnGuard, HttpRequest, IN_FLIGHT, MAX_CONN};
+use crate::a2a::{parse_http_request, write_http_response_typed, write_http_response_with, ConnGuard, HttpRequest, IN_FLIGHT, MAX_CONN};
 use crate::mcp::{handle_scoped, DispatchFn};
 use crate::mcp_tokens;
 
@@ -34,11 +37,13 @@ pub(crate) const PER_CALLER: usize = 8;
 pub struct State {
     pub(crate) tokens: PathBuf,
     busy: Mutex<BTreeMap<String, usize>>,
+    pub(crate) web: crate::web::Web,
 }
 
 impl State {
-    pub fn new(tokens: PathBuf) -> State {
-        State { tokens, busy: Mutex::new(BTreeMap::new()) }
+    /// `hosts` are the names the page answers to besides `127.0.0.1`.
+    pub fn new(tokens: PathBuf, hosts: Vec<String>) -> State {
+        State { tokens, busy: Mutex::new(BTreeMap::new()), web: crate::web::Web::new(hosts) }
     }
 
     /// A slot for one call by `id`, or `None` when `id` already holds `PER_CALLER`.
@@ -101,13 +106,15 @@ impl<R: io::Read> io::Read for Deadline<R> {
     }
 }
 
-/// The one route this door serves.
+/// The route the MCP door serves. Every other path is the page's, in `web`.
 const ROUTE: &str = "/mcp";
 
-/// Bind `127.0.0.1:port` and serve until the process ends.
-pub fn serve(registry: &'static Registry, dispatch: DispatchFn, port: u16) -> io::Result<()> {
+/// Bind `127.0.0.1:port` and serve until the process ends. `hosts` are the names
+/// the page answers to besides `127.0.0.1`.
+pub fn serve(registry: &'static Registry, dispatch: DispatchFn, port: u16, hosts: Vec<String>) -> io::Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
-    serve_on(listener, registry, dispatch, Arc::new(State::new(mcp_tokens::path())))
+    eprintln!("aoide mcp serve: the page is at http://127.0.0.1:{port}/");
+    serve_on(listener, registry, dispatch, Arc::new(State::new(mcp_tokens::path(), hosts)))
 }
 
 /// [`serve`] on a listener the caller already bound, with the shared state given.
@@ -137,23 +144,25 @@ pub fn serve_on(listener: TcpListener, registry: &'static Registry, dispatch: Di
     Ok(())
 }
 
-/// One response, before it is written: status, body and any extra headers.
-struct Reply {
-    status: u16,
-    body: Vec<u8>,
-    extra: Vec<(&'static str, String)>,
+/// One response, before it is written: status, body, any extra headers and the
+/// content type.
+pub(crate) struct Reply {
+    pub(crate) status: u16,
+    pub(crate) body: Vec<u8>,
+    pub(crate) extra: Vec<(&'static str, String)>,
+    pub(crate) content_type: &'static str,
 }
 
 impl Reply {
-    fn empty(status: u16) -> Self {
-        Reply { status, body: b"{}".to_vec(), extra: Vec::new() }
+    pub(crate) fn empty(status: u16) -> Self {
+        Reply { status, body: b"{}".to_vec(), extra: Vec::new(), content_type: "application/json" }
     }
 
-    fn json(status: u16, value: &Value) -> Self {
-        Reply { status, body: value.to_string().into_bytes(), extra: Vec::new() }
+    pub(crate) fn json(status: u16, value: &Value) -> Self {
+        Reply { status, body: value.to_string().into_bytes(), extra: Vec::new(), content_type: "application/json" }
     }
 
-    fn unauthorized() -> Self {
+    pub(crate) fn unauthorized() -> Self {
         Reply { extra: vec![("WWW-Authenticate", "Bearer".to_string())], ..Reply::empty(401) }
     }
 }
@@ -169,7 +178,7 @@ fn handle_connection(stream: TcpStream, registry: &'static Registry, dispatch: D
         Err(e) => Reply::empty(e.status),
     };
     writer.set_write_timeout(Some(WRITE_TIMEOUT))?;
-    write_http_response_with(&mut writer, reply.status, &reply.body, &reply.extra)
+    write_http_response_typed(&mut writer, reply.status, reply.content_type, &reply.body, &reply.extra)
 }
 
 /// What a request is answered with, in this order: its route and method, the
@@ -177,7 +186,7 @@ fn handle_connection(stream: TcpStream, registry: &'static Registry, dispatch: D
 /// the caller's slot, the JSON-RPC body, then the call itself.
 fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, state: &Arc<State>) -> Reply {
     if req.path != ROUTE {
-        return Reply::empty(404);
+        return crate::web::route(req, registry, dispatch, state);
     }
     if req.method != "POST" {
         return Reply::empty(405);
@@ -205,7 +214,7 @@ fn route(req: &HttpRequest, registry: &'static Registry, dispatch: DispatchFn, s
     let call = |inv: &Invocation| with_net_caller(net.clone(), || dispatch(inv));
     match handle_scoped(&body, registry, Door::Net, call, &in_scope) {
         Some(resp) => Reply::json(200, &resp),
-        None => Reply { status: 202, body: Vec::new(), extra: Vec::new() },
+        None => Reply { status: 202, body: Vec::new(), extra: Vec::new(), content_type: "application/json" },
     }
 }
 
@@ -214,22 +223,23 @@ pub(crate) fn in_scope(c: &Command) -> bool {
     c.kind == "channel" && c.opens(Door::Net)
 }
 
+/// Shared fixtures for this door and the page (`web`): a door on a loopback
+/// port over a state dir with its channels and tokens, and raw requests over the
+/// socket.
 #[cfg(test)]
-mod tests {
+pub(crate) mod testkit {
     use super::*;
     use aoide_channels::{Kind as ChannelKind, Store, Who};
-    use aoide_protocol::output::Outcome;
     use aoide_protocol::caller::Level;
+    use aoide_protocol::output::Outcome;
     use aoide_protocol::registry::cmd;
-    use aoide_protocol::Door;
-    use serde_json::json;
     use std::io::{Read, Write};
     use std::net::SocketAddr;
     use std::path::Path;
     use std::sync::atomic::AtomicUsize;
     use std::sync::OnceLock;
 
-    static GUIDE_RUNS: AtomicUsize = AtomicUsize::new(0);
+    pub(crate) static GUIDE_RUNS: AtomicUsize = AtomicUsize::new(0);
 
     fn guide_handler(_inv: &Invocation) -> Outcome {
         GUIDE_RUNS.fetch_add(1, Ordering::SeqCst);
@@ -237,7 +247,7 @@ mod tests {
     }
 
     /// The channel commands and one non-channel command (`guide`), both open to MCP.
-    fn registry() -> &'static Registry {
+    pub(crate) fn registry() -> &'static Registry {
         static REG: OnceLock<Registry> = OnceLock::new();
         REG.get_or_init(|| {
             let mut r = Registry::new();
@@ -257,22 +267,27 @@ mod tests {
         })
     }
 
-    fn dispatch(inv: &Invocation) -> Outcome {
+    pub(crate) fn dispatch(inv: &Invocation) -> Outcome {
         registry().get(&inv.path).expect("a registered command").invoke("aoide", inv)
     }
 
-    struct Fixture {
-        addr: SocketAddr,
-        tokens: PathBuf,
-        state: PathBuf,
-        shared: Arc<State>,
+    pub(crate) struct Fixture {
+        pub(crate) addr: SocketAddr,
+        pub(crate) tokens: PathBuf,
+        pub(crate) state: PathBuf,
+        pub(crate) shared: Arc<State>,
     }
 
     /// A door on a fresh loopback port, with a state dir holding a channel
     /// `general` that `ana` created and `claude-7` (an agent acting for `ana`)
     /// is a member of. Run it under the env lock: the channel commands read
     /// `AOIDE_STATE_DIR`.
-    fn fixture(tag: &str) -> Fixture {
+    pub(crate) fn fixture(tag: &str) -> Fixture {
+        fixture_with_hosts(tag, Vec::new())
+    }
+
+    /// [`fixture`] with the names the page answers to besides 127.0.0.1.
+    pub(crate) fn fixture_with_hosts(tag: &str, hosts: Vec<String>) -> Fixture {
         let state = aoide_test_support::unique_tmp(&format!("mcp-http-{tag}"));
         std::fs::create_dir_all(&state).unwrap();
         let store = Store::open(&state.join("channels.db")).unwrap();
@@ -282,7 +297,7 @@ mod tests {
         store.add_member(general, "ana", &claude, true, true).unwrap();
         let tokens = state.join("mcp-tokens.json");
         mcp_tokens::set_person(&tokens, "ana", Level::Admin, Level::Admin).unwrap();
-        let shared = Arc::new(State::new(tokens.clone()));
+        let shared = Arc::new(State::new(tokens.clone(), hosts));
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let addr = listener.local_addr().unwrap();
         let door = Arc::clone(&shared);
@@ -293,7 +308,7 @@ mod tests {
     }
 
     /// Send one raw request; read the status, the header block and the body.
-    fn send(addr: SocketAddr, raw: &str) -> (u16, String, String) {
+    pub(crate) fn send(addr: SocketAddr, raw: &str) -> (u16, String, String) {
         let mut conn = TcpStream::connect(addr).unwrap();
         conn.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
         conn.write_all(raw.as_bytes()).unwrap();
@@ -303,6 +318,32 @@ mod tests {
         let status: u16 = head.split_whitespace().nth(1).unwrap().parse().unwrap();
         (status, head.to_string(), body.to_string())
     }
+
+    /// The env the channel commands and the audit read, pointed at `state`.
+    /// Field order matters: the saved env is restored while the lock is still held.
+    pub(crate) struct Env {
+        _saved: aoide_test_support::EnvSaver,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    pub(crate) fn env_guard(state: &Path) -> Env {
+        let lock = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
+        let saved = aoide_test_support::EnvSaver::capture(&["AOIDE_STATE_DIR", "AOIDE_AUDIT_LOG"]);
+        std::env::set_var("AOIDE_STATE_DIR", state);
+        std::env::set_var("AOIDE_AUDIT_LOG", state.join("log"));
+        Env { _saved: saved, _lock: lock }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testkit::*;
+    use super::*;
+    use aoide_channels::Store;
+    use aoide_protocol::caller::Level;
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::SocketAddr;
 
     fn post(addr: SocketAddr, auth: Option<&str>, extra: &str, body: &Value) -> (u16, String, String) {
         let body = body.to_string();
@@ -343,20 +384,6 @@ mod tests {
         names
     }
 
-    /// The env the channel commands and the audit read, pointed at `state`.
-    /// Field order matters: the saved env is restored while the lock is still held.
-    struct Env {
-        _saved: aoide_test_support::EnvSaver,
-        _lock: std::sync::MutexGuard<'static, ()>,
-    }
-
-    fn env_guard(state: &Path) -> Env {
-        let lock = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let saved = aoide_test_support::EnvSaver::capture(&["AOIDE_STATE_DIR", "AOIDE_AUDIT_LOG"]);
-        std::env::set_var("AOIDE_STATE_DIR", state);
-        std::env::set_var("AOIDE_AUDIT_LOG", state.join("log"));
-        Env { _saved: saved, _lock: lock }
-    }
 
     #[test]
     fn no_token_is_401_with_the_bearer_challenge_and_nothing_else() {

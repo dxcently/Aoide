@@ -189,6 +189,25 @@ fn handle<D: Fn(&Invocation) -> Outcome>(req: &Value, registry: &Registry, dispa
     handle_scoped(req, registry, Door::Mcp, dispatch, &|_| true)
 }
 
+/// One `tools/call`: `None` when the registry names no such tool or `scope` refuses
+/// it (never dispatched); otherwise the outcome of the call or of the argument
+/// refusal.
+pub(crate) fn call_scoped<D: Fn(&Invocation) -> Outcome>(
+    name: &str,
+    arguments: &Value,
+    registry: &Registry,
+    door: Door,
+    dispatch: D,
+    scope: &dyn Fn(&Command) -> bool,
+) -> Option<Outcome> {
+    let resolved = registry.commands().find(|c| c.dotted() == name).filter(|c| scope(c));
+    match resolved.and_then(|_| invocation_from_call(name, arguments, registry, door)) {
+        Some(Ok(inv)) => Some(dispatch(&inv)),
+        Some(Err(refusal)) => Some(refusal),
+        None => None,
+    }
+}
+
 /// [`handle`] with `scope` narrowing `tools/list` and `tools/call` alike: a
 /// `tools/call` for a command `scope` refuses is an unknown tool, and is never
 /// dispatched.
@@ -223,13 +242,8 @@ pub(crate) fn handle_scoped<D: Fn(&Invocation) -> Outcome>(
             let params = req.get("params").cloned().unwrap_or(Value::Null);
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let arguments = params.get("arguments").cloned().unwrap_or(json!({}));
-            let resolved = registry.commands().find(|c| c.dotted() == name).filter(|c| scope(c));
-            match resolved.and_then(|_| invocation_from_call(name, &arguments, registry, door)) {
-                Some(parsed) => {
-                    let outcome = match parsed {
-                        Ok(inv) => dispatch(&inv),
-                        Err(refusal) => refusal,
-                    };
+            match call_scoped(name, &arguments, registry, door, dispatch, scope) {
+                Some(outcome) => {
                     let text = serde_json::to_string_pretty(&outcome).unwrap_or_default();
                     let result = ToolCallResult {
                         content: vec![ToolCallContent { kind: "text".to_string(), text }],

@@ -84,7 +84,7 @@ a2a spawn probe needs `/bin/sh` + `printf`'s byte-exact output.
   request, still get the 400 and the audit line. It is the same
   `handle_connection` for the mail adapter.
 - **The MCP HTTP door is loopback only, token-gated, and channel-only**
-  (`mcp_http.rs`). It binds 127.0.0.1 with no bind flag. Every request is
+  (`mcp_http.rs`). It binds 127.0.0.1 with no bind flag. A `/mcp` request is
   checked in this order: route and method, then `Origin` (403), then the bearer
   token (401 with `WWW-Authenticate: Bearer`, an empty `{}` body). The token is
   compared as a SHA-256 hash against every stored hash, with no early exit, so
@@ -112,6 +112,28 @@ a2a spawn probe needs `/bin/sh` + `printf`'s byte-exact output.
   token's agent and person. Each process holds at most `MAX_CONN` connections,
   and a request's whole read has a 15 s budget (`READ_BUDGET`, enforced per read
   by `Deadline`), with a 30 s write timeout.
+- **The channel page is a second route on the same listener, behind a session
+  cookie** (`web.rs`). Any path other than `/mcp` goes to `web::route`, which
+  checks in this order: the path (404 unless it is one of the page's seven
+  routes), the method (405), the `Host` name (403 unless it is 127.0.0.1 or a
+  name `--host` gave, a repeated `Host` line never matching), then the three
+  files from a closed table of embedded bytes, then for `/api/*` the
+  `Sec-Fetch-Site` header (403 unless exactly `same-origin`, a repeat included),
+  then the route. Sign-in takes a person's token only; an agent's is a 403 with
+  a refusal. The cookie is 32 random bytes. The session stores the token's id
+  and hash, never its level or its text, and every request rebuilds the caller
+  from the tokens file (`mcp_tokens::resolve_held`); a removed or re-minted
+  token ends its sessions, and a lowered clearance applies to the next call.
+  Every page call dispatches as `Door::Net` through `call_scoped` and the same
+  `in_scope` as `/mcp`, so the gate and the audit are the MCP door's. A cookie
+  never opens `/mcp`, and a bearer never opens `/api/*`. No `Access-Control-*`
+  header and no 204 is ever sent. A session ends after `SESSION_LIFE`, at
+  sign-out, or with the process; a token holds at most `PER_TOKEN_SESSIONS`, and
+  opening one more drops only that token's soonest-expiring session. A new file
+  under `web/` needs its row in `FILES` and its MIME type. The residual: the
+  cookie is scoped to the host 127.0.0.1, not the port, so another listener on
+  127.0.0.1 that lures the person can receive it; the session lifetime
+  bounds it.
 - **Minting and levels are a person's act, and the guard fails closed**
   (`mcp_tokens.rs`). `mcp token add`, `remove` and `mcp person set` pass
   `refuse_unless_person`: an agent session is refused, and so is a caller when

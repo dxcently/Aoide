@@ -84,7 +84,12 @@ pub fn run_cli(argv: &[String]) -> i32 {
                     }
                 },
             };
-            return Some(match aoide_server::mcp_http::serve(dispatch::registry(), dispatch::dispatch, port) {
+            let hosts: Vec<String> = inv
+                .flags
+                .get("host")
+                .map(|v| v.split(',').map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty()).collect())
+                .unwrap_or_default();
+            return Some(match aoide_server::mcp_http::serve(dispatch::registry(), dispatch::dispatch, port, hosts) {
                 Ok(()) => output::exit::OK,
                 Err(e) => {
                     eprintln!("aoide mcp serve --http: {e}");
