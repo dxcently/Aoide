@@ -18,7 +18,7 @@ use crate::{Error, Kind, Message, Store, Who};
 pub fn register(r: &mut Registry) {
     r.insert(cmd!(
         path: ["channel", "list"],
-        summary: "List the channels you can read, with what is unread and what mentions you.",
+        summary: "List the channels you can read, with what is unread and what mentions you. A direct channel is addressed as `id:<its id>`.",
         args: [],
         flags: [],
         gated: false,
@@ -32,7 +32,7 @@ pub fn register(r: &mut Registry) {
     r.insert(cmd!(
         path: ["channel", "create"],
         summary: "Create a channel named NAME; you are its creator and its first member.",
-        args: [arg!("name", "string", true, "The channel's name. Unique across channels.")],
+        args: [arg!("name", "string", true, "The channel's name. Unique across channels; no colon.")],
         flags: [flag!("topic", "string", "What the channel is for.", value: "topic")],
         gated: false,
         implemented: true,
@@ -46,7 +46,7 @@ pub fn register(r: &mut Registry) {
         path: ["channel", "add"],
         summary: "Add MEMBER to CHANNEL. Only the channel's creator adds members.",
         args: [
-            arg!("channel", "string", true, "The channel's name."),
+            arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address)."),
             arg!("member", "string", true, "The member's id."),
         ],
         flags: [
@@ -66,7 +66,7 @@ pub fn register(r: &mut Registry) {
         path: ["channel", "post"],
         summary: "Post TEXT to CHANNEL. --reply N threads it under message N; --ref R attaches a reference.",
         args: [
-            arg!("channel", "string", true, "The channel's name."),
+            arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address)."),
             arg!("text", "string", true, "The message. Mentions are `@<id>` tokens."),
         ],
         flags: [
@@ -84,7 +84,7 @@ pub fn register(r: &mut Registry) {
     r.insert(cmd!(
         path: ["channel", "read"],
         summary: "Read messages in CHANNEL after --after (default: your own cursor). Reading never moves a cursor; `channel seen` does.",
-        args: [arg!("channel", "string", true, "The channel's name.")],
+        args: [arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address).")],
         flags: [
             flag!("after", "int", "Read messages numbered above this. Defaults to your cursor.", value: "number"),
             flag!("limit", "int", "At most this many messages (capped at 200).", value: "count", default: "50"),
@@ -114,7 +114,7 @@ pub fn register(r: &mut Registry) {
         path: ["channel", "seen"],
         summary: "Move your cursor in CHANNEL up to message NUMBER. It only moves forward.",
         args: [
-            arg!("channel", "string", true, "The channel's name."),
+            arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address)."),
             arg!("number", "int", true, "The message number to mark read up to."),
         ],
         flags: [],
@@ -143,7 +143,7 @@ pub fn register(r: &mut Registry) {
         path: ["channel", "pin"],
         summary: "Pin REFERENCE in CHANNEL. The creator or any member who can post may pin.",
         args: [
-            arg!("channel", "string", true, "The channel's name."),
+            arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address)."),
             arg!("reference", "string", true, "What to pin: a message number, a path or a link."),
         ],
         flags: [],
@@ -159,7 +159,7 @@ pub fn register(r: &mut Registry) {
         path: ["channel", "unpin"],
         summary: "Remove REFERENCE from the pins of CHANNEL. Same rule as pin.",
         args: [
-            arg!("channel", "string", true, "The channel's name."),
+            arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address)."),
             arg!("reference", "string", true, "The pinned reference to remove."),
         ],
         flags: [],
@@ -174,7 +174,7 @@ pub fn register(r: &mut Registry) {
     r.insert(cmd!(
         path: ["channel", "pins"],
         summary: "List the pinned references of CHANNEL.",
-        args: [arg!("channel", "string", true, "The channel's name.")],
+        args: [arg!("channel", "string", true, "The channel's name, or `id:<n>` with the id `channel list` shows (a direct channel has no other address).")],
         flags: [],
         gated: false,
         implemented: true,
@@ -259,6 +259,20 @@ fn refuse_error(inv: &Invocation, who: &Who, names: &[String], channel: Option<&
             "the text is longer than one message can hold",
             Fix::None("split the text across two messages"),
         ),
+        Error::BadName => Outcome::refuse(
+            cmd,
+            RefusalKind::Usage,
+            "A channel name cannot hold `:`.",
+            "`id:<n>` addresses a channel by its id",
+            Fix::Run(format!("aoide channel create {}", visible(&channel.unwrap_or("").replace(':', "-")))),
+        ),
+        Error::NoChannel if id_of(channel.unwrap_or("")).is_some() => Outcome::refuse(
+            cmd,
+            RefusalKind::Refused,
+            format!("No channel `{ch}` among yours."),
+            "an id addresses only a channel you are a member of",
+            list(),
+        ),
         Error::NoChannel => {
             let suggested = closest(channel.unwrap_or(""), names.iter().map(String::as_str), 1);
             let why = match suggested.first() {
@@ -331,9 +345,19 @@ fn int(inv: &Invocation, name: &str) -> Option<i64> {
     inv.flags.get(name).and_then(|v| v.parse().ok())
 }
 
-fn channel_of(store: &Store, inv: &Invocation) -> Result<(i64, String), Error> {
+/// `n` of an `id:<n>` address, when the rest parses as a base-10 integer; any
+/// other text is a channel name.
+fn id_of(name: &str) -> Option<i64> {
+    name.strip_prefix("id:")?.parse().ok()
+}
+
+fn channel_of(store: &Store, who: &Who, inv: &Invocation) -> Result<(i64, String), Error> {
     let name = inv.args[0].clone();
-    Ok((store.channel_id(&name)?, name))
+    let id = match id_of(&name) {
+        Some(id) => store.member_channel(id, &who.id)?,
+        None => store.channel_id(&name)?,
+    };
+    Ok((id, name))
 }
 
 fn messages(inv: &Invocation, msgs: Vec<Message>, what: &str) -> Outcome {
@@ -376,7 +400,7 @@ fn handle_add(inv: &Invocation) -> Outcome {
 }
 
 fn add(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let (id, name) = match channel_of(store, inv) {
+    let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
@@ -396,7 +420,7 @@ fn handle_post(inv: &Invocation) -> Outcome {
 }
 
 fn post(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let (id, name) = match channel_of(store, inv) {
+    let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
@@ -413,7 +437,7 @@ fn handle_read(inv: &Invocation) -> Outcome {
 }
 
 fn read(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let (id, name) = match channel_of(store, inv) {
+    let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
@@ -447,7 +471,7 @@ fn handle_seen(inv: &Invocation) -> Outcome {
 }
 
 fn seen(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let (id, name) = match channel_of(store, inv) {
+    let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
@@ -477,7 +501,7 @@ fn handle_pin(inv: &Invocation) -> Outcome {
 }
 
 fn pin(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let (id, name) = match channel_of(store, inv) {
+    let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
@@ -492,7 +516,7 @@ fn handle_unpin(inv: &Invocation) -> Outcome {
 }
 
 fn unpin(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let (id, name) = match channel_of(store, inv) {
+    let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
@@ -507,7 +531,7 @@ fn handle_pins(inv: &Invocation) -> Outcome {
 }
 
 fn pins(who: &Who, store: &Store, inv: &Invocation) -> Outcome {
-    let (id, name) = match channel_of(store, inv) {
+    let (id, name) = match channel_of(store, who, inv) {
         Ok(found) => found,
         Err(e) => return fail(store, who, inv, e),
     };
@@ -726,6 +750,51 @@ mod tests {
         assert_eq!(refusal_kind(&out), "failed");
         assert!(!out.message.contains("disk I/O"), "{}", out.message);
         assert_eq!(out.data.as_ref().unwrap()["detail"], "disk I/O error");
+    }
+
+    #[test]
+    fn post_and_read_take_id_n_for_a_dm() {
+        let s = store();
+        let d = s.dm(&who("ana"), &who("bo")).unwrap();
+        let addr = format!("id:{d}");
+        post(&who("ana"), &s, &inv(&["channel", "post"], &[addr.as_str(), "hi bo"], &[])).outcome_ok();
+        let out = read(&who("bo"), &s, &inv(&["channel", "read"], &[addr.as_str()], &[]));
+        out.outcome_ok();
+        assert_eq!(out.data_len("messages"), 1);
+    }
+
+    #[test]
+    fn id_n_for_a_channel_you_are_not_in_is_no_channel_among_yours() {
+        let s = store();
+        with_general(&s);
+        let addr = format!("id:{}", s.channel_id("general").unwrap());
+        let stranger = post(&who("cy"), &s, &inv(&["channel", "post"], &[addr.as_str(), "hi"], &[]));
+        assert_eq!(stranger.status_str(), "error");
+        assert!(stranger.message_str().contains("among yours"), "{}", stranger.message_str());
+        assert!(!stranger.message_str().contains("not a member"), "{}", stranger.message_str());
+        let absent = post(&who("ana"), &s, &inv(&["channel", "post"], &["id:999"], &[]));
+        assert!(absent.message_str().contains("among yours"), "{}", absent.message_str());
+    }
+
+    #[test]
+    fn id_abc_is_looked_up_as_a_name() {
+        let s = store();
+        with_general(&s);
+        let out = post(&who("ana"), &s, &inv(&["channel", "post"], &["id:abc", "hi"], &[]));
+        assert_eq!(out.status_str(), "error");
+        assert!(out.message_str().starts_with("No channel named `id:abc`."), "{}", out.message_str());
+        assert!(!out.message_str().contains("among yours"), "{}", out.message_str());
+    }
+
+    #[test]
+    fn create_with_a_colon_is_a_usage_refusal_whose_fix_has_no_colon() {
+        let s = store();
+        let out = create(&who("ana"), &s, &inv(&["channel", "create"], &["ops:team"], &[]));
+        assert_eq!(out.status, Status::Usage);
+        assert_eq!(refusal_kind(&out), "usage");
+        let fix = out.data.as_ref().unwrap()["refusal"]["fix"]["run"].as_str().unwrap().to_string();
+        assert_eq!(fix, "aoide channel create ops-team");
+        assert!(!fix.contains(':'), "{fix}");
     }
 
     #[test]

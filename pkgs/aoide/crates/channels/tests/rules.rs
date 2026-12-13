@@ -416,6 +416,7 @@ fn every_error_displays_as_one_plain_sentence() {
         Error::Empty,
         Error::TooLong,
         Error::NameTaken,
+        Error::BadName,
         Error::Db("disk full".into()),
     ];
     for e in all {
@@ -456,4 +457,49 @@ fn channel_id_finds_a_channel_by_name_and_refuses_an_absent_one() {
     let c = s.create_channel(&who("ana"), "general", "").unwrap();
     assert_eq!(s.channel_id("general").unwrap(), c);
     assert_eq!(s.channel_id("nowhere"), Err(Error::NoChannel));
+}
+
+// Rule 13: `id:<n>` addresses a channel for a member; a new name holds no colon.
+
+#[test]
+fn r13_member_channel_resolves_a_dm_and_a_named_channel_for_a_member() {
+    let s = store();
+    let named = with_bo(&s);
+    let dm = s.dm(&who("ana"), &who("bo")).unwrap();
+    assert_eq!(s.member_channel(named, "bo").unwrap(), named);
+    assert_eq!(s.member_channel(dm, "ana").unwrap(), dm);
+    assert_eq!(s.member_channel(dm, "bo").unwrap(), dm);
+}
+
+#[test]
+fn r13_member_channel_is_no_channel_for_a_non_member_and_for_an_absent_id() {
+    let s = store();
+    let c = with_bo(&s);
+    assert_eq!(s.member_channel(c, "cy"), Err(Error::NoChannel));
+    assert_eq!(s.member_channel(999, "ana"), Err(Error::NoChannel));
+}
+
+#[test]
+fn r13_a_new_name_with_a_colon_is_a_bad_name() {
+    let s = store();
+    assert_eq!(s.create_channel(&who("ana"), "ops:team", ""), Err(Error::BadName));
+    assert_eq!(s.channel_id("ops:team"), Err(Error::NoChannel), "nothing was created");
+}
+
+#[test]
+fn r13_a_stored_name_with_a_colon_still_resolves_by_name() {
+    let dir = std::env::temp_dir().join(format!("aoide-channels-r13-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("channels.db");
+    {
+        let s = Store::open(&path).unwrap();
+        s.create_channel(&who("ana"), "general", "").unwrap();
+    }
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute("INSERT INTO channels (name, topic, dm, creator) VALUES ('ops:team', '', 0, 'ana')", [])
+        .unwrap();
+    let s = Store::open(&path).unwrap();
+    assert!(s.channel_id("ops:team").is_ok());
 }

@@ -35,11 +35,24 @@ Invariants an agent must hold while editing this crate. Each one has a test in
     stays with empty text and `removed = true`. Its mentions are deleted, so a
     removed message never counts as a mention. It still counts as unread.
 11. `add_member`, `remove_member`: creator only, and refused for a DM. `pin`
-    and `unpin`: the creator, or a member with post. Channel names are unique.
-    A DM has no stored name. `dm(a, a)` is refused.
+    and `unpin`: the creator, or a member with post. Channel names are unique,
+    and a name holds no colon. A DM has no stored name. `dm(a, a)` is refused.
 12. Timestamps are unix milliseconds from `SystemTime`. The `wait` deadline
     uses `Instant`, which is monotonic, so a clock change cannot cut the wait
     short.
+13. A channel is addressed by its name, or by `id:<n>` with `n` a base-10
+    integer. The same rule holds for a DM and a named channel:
+    - `id:<n>` addresses the channel with id `n` for a member of it
+      (`member_channel`). For a non-member, or an absent id, it is `NoChannel`,
+      never `NotMember`, so ids cannot be probed.
+    - `id:` followed by anything else is a name, looked up as one.
+    - `create_channel` refuses a name with a colon (`BadName`). A stored name
+      with a colon still resolves by name. A stored name of the exact form
+      `id:<digits>` is shadowed by the id, and stays reachable as
+      `id:<its own id>`.
+
+    The command half (the parse, and the refusal texts) is tested in the
+    `commands` module.
 
 Dependencies: `rusqlite` and `serde` for the store; `aoide-protocol`,
 `aoide-storage` and `serde_json` for the `commands` module, which is the only

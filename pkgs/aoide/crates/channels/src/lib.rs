@@ -94,6 +94,9 @@ impl Store {
     }
 
     pub fn create_channel(&self, by: &Who, name: &str, topic: &str) -> Result<i64> {
+        if name.contains(':') {
+            return Err(Error::BadName);
+        }
         let mut conn = self.lock()?;
         let tx = conn.transaction().map_err(db)?;
         tx.execute(
@@ -118,6 +121,20 @@ impl Store {
             .optional()
             .map_err(db)?
             .ok_or(Error::NoChannel)
+    }
+
+    /// `id` when `member` is a member of that channel, DM or named.
+    pub fn member_channel(&self, id: i64, member: &str) -> Result<i64> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT 1 FROM members WHERE channel = ?1 AND id = ?2",
+            params![id, member],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(db)?
+        .map(|()| id)
+        .ok_or(Error::NoChannel)
     }
 
     pub fn cursor(&self, channel: i64, member: &str) -> Result<i64> {
@@ -492,6 +509,7 @@ pub enum Error {
     Empty,
     TooLong,
     NameTaken,
+    BadName,
     Db(String),
 }
 
@@ -507,6 +525,7 @@ impl std::fmt::Display for Error {
             Error::Empty => write!(f, "A message cannot be empty."),
             Error::TooLong => write!(f, "A message cannot be longer than 16384 bytes."),
             Error::NameTaken => write!(f, "A channel with that name already exists."),
+            Error::BadName => write!(f, "A channel name cannot hold a colon."),
             Error::Db(detail) => write!(f, "The database refused the operation: {detail}."),
         }
     }

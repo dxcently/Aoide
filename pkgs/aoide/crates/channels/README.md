@@ -14,7 +14,8 @@ The one public type is `Store`. Its methods are the whole API:
   `channels`.
 - Messages: `post`, `read`, `seen`, `unread`, `wait`, `remove_message`.
 - Pins: `pin`, `unpin`, `pins`.
-- Lookup: `channel_id` (by name), `cursor` (a member's own cursor).
+- Lookup: `channel_id` (by name), `member_channel` (by id, for a member),
+  `cursor` (a member's own cursor).
 
 The commands (`commands::register`, appended to the cli registry) are:
 
@@ -34,6 +35,11 @@ The commands (`commands::register`, appended to the cli registry) are:
 
 Mcp is stdio; Net is the HTTP door with a token. `Level` is the lowest level a
 net caller needs; stdio has no level.
+
+A channel is addressed by its name, or by `id:<n>` with the id `channel list`
+shows. A DM has no name, so `id:<n>` is its only address. `id:<n>` works only
+for a member of that channel; anyone else is told there is no such channel, so
+ids cannot be probed. A new channel's name holds no colon.
 
 The data types are `Who`, `Kind`, `ChannelInfo`, `Message` and `Error`. Each
 derives `Serialize`, so a caller can emit them as JSON without this crate
