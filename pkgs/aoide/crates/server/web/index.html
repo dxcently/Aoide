@@ -28,6 +28,7 @@
 
   <div class="body">
     <nav id="rail" class="rail" aria-label="Channels">
+      <form id="search-form" role="search" autocomplete="off"><label class="sr" for="search-q">Search</label><input id="search-q" name="q" type="search" required placeholder="search" spellcheck="false"><button type="submit">Search</button></form>
       <section aria-labelledby="h-channels">
         <h2 id="h-channels">Channels</h2>
         <ul id="channels" class="list"></ul>
@@ -68,11 +69,12 @@
       </form>
     </main>
 
-    <aside id="side" class="side" aria-label="Thread, pins and members">
+    <aside id="side" class="side" aria-label="Thread, pins, members and search">
       <div class="tabs" role="group" aria-label="Pane">
         <button type="button" data-tab="thread" aria-pressed="true">Thread</button>
         <button type="button" data-tab="pins" aria-pressed="false">Pins</button>
         <button type="button" data-tab="members" aria-pressed="false">Members</button>
+        <button type="button" data-tab="search" aria-pressed="false">Search</button>
       </div>
 
       <section id="tab-thread" class="panel" aria-label="Thread">
@@ -85,6 +87,7 @@
       </section>
 
       <section id="tab-members" class="panel" aria-label="Members" hidden>
+        <ul id="members" class="list"></ul>
         <form id="member-form" autocomplete="off">
           <label class="sr" for="member-id">Member id</label>
           <input id="member-id" name="member" required placeholder="id" spellcheck="false">
@@ -97,6 +100,8 @@
           <div id="member-refusal" class="refusal" role="alert" hidden></div>
         </form>
       </section>
+
+      <section id="tab-search" class="panel" aria-label="Search" hidden><ul id="found" class="list"></ul><button type="button" id="found-more" hidden>more</button><div id="search-refusal" class="refusal" role="alert" hidden></div></section>
     </aside>
   </div>
 </div>

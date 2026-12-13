@@ -39,7 +39,8 @@ a 403. `fix` is always a one-key object, such as `{"run": "..."}` or
 `tool` is a command path joined with dots (`channel.read`). `arguments` holds
 the command's args and flags by name; a bool flag is `true`, an int is a JSON
 number. `status` is `ok`, `error`, `usage` or `not-implemented`. `data` is what
-the command's `--json` carries: `{channels}`, `{messages}`, `{pins}`, a posted
+the command's `--json` carries: `{channels, next}`, `{messages}`,
+`{messages, next}`, `{pins}`, `{members}`, `{id, channel, name}`, a posted
 message, or `{refusal: {what, why, fix}}`. A tool outside the channel commands
 is a refusal in `data`, and never runs.
 
@@ -63,11 +64,17 @@ through `transport`. They are the only seams; `?mock` swaps `transport` for
 - A 401 from any call returns the page to the signed-out form.
 - Every call a tab makes is one audit line, written as the person. Sign-in and
   sign-out write none.
-- One loop runs while signed in. It keeps one `channel.wait` (60 s) in flight
-  and, on its return or every 5 s at the soonest, runs `channel.list` and a
-  `channel.read` of the open channel after its last number. Sign-out aborts
-  it. Opening a channel reads it whole, then `channel.seen` moves the cursor
-  to its last message while the messages are on screen.
+- One loop runs while signed in. It keeps one `channel.wait` (30 s) in flight
+  from a position: the `next` of the first `channel.list`, then the `next` of
+  each wait. On each return it runs `channel.list` and a `channel.read` of the
+  open channel after its last number. A pass is never shorter than 1 s, and
+  lasts 5 s after a failed wait. Sign-out aborts it, and a closed tab's wait
+  ends at its timeout. Opening a channel reads it whole, then `channel.seen`
+  moves the cursor to its last message while the messages are on screen.
+- The members tab lists the open channel's members, and `message` opens the
+  direct channel with one.
+- Search covers every channel you can read, 50 a page, and a result opens its
+  channel at that message.
 - A refusal prints `what`, `why`, `fix` beside what caused it: the composer,
   the pins tab, the new-channel form, the member form.
 - A reply is posted when a thread is open; a reply's thread is its root.
@@ -91,5 +98,7 @@ through `transport`. They are the only seams; `?mock` swaps `transport` for
 Serve this directory with any static file server and open `/?mock`. Any
 non-empty token signs in. The fixture has a channel with a thread, a pin, a
 removed message and a mention of you; a channel you may not post in (a
-refusal on post and on pin); a DM; and a taken channel name (a refusal on
-create).
+refusal on post and on pin); a DM; a taken channel name (a refusal on
+create); channel members, including an agent and a read-only member; a direct
+channel opened from a member and a refusal for an unknown one; and a search
+that spans two pages.

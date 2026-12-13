@@ -1,8 +1,9 @@
 const $ = (id) => document.getElementById(id);
 const mocked = new URLSearchParams(location.search).has("mock");
 const PAGE = 200;
-const WAIT_SECONDS = 60;
-const MIN_LOOP_MS = 5000;
+const WAIT_SECONDS = 30;
+const PASS_MS = 1000;
+const RETRY_MS = 5000;
 const WIDE = window.matchMedia("(min-width: 900px)");
 
 const state = {
@@ -14,6 +15,11 @@ const state = {
   pins: [],
   tab: "thread",
   seenTo: new Map(),
+  next: null,
+  members: [],
+  found: [],
+  foundNext: null,
+  foundQuery: "",
 };
 let live = null;
 const SIGNED_OUT = Symbol("signed out");
@@ -21,7 +27,7 @@ const SIGNED_OUT = Symbol("signed out");
 const BIDI = /[\u202A-\u202E\u2066-\u2069]/g;
 const ATTRS = new Set([
   "type", "role", "aria-current", "aria-hidden",
-  "data-key", "data-channel", "data-thread", "data-pin", "data-unpin", "data-number",
+  "data-key", "data-channel", "data-thread", "data-pin", "data-unpin", "data-number", "data-dm",
 ]);
 
 // Every piece of server text is shown through here: bidi controls are dropped.
@@ -272,7 +278,8 @@ function renderPins() {
 function setTab(tab) {
   state.tab = tab;
   for (const b of document.querySelectorAll("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === tab));
-  for (const name of ["thread", "pins", "members"]) $(`tab-${name}`).hidden = name !== tab;
+  for (const name of ["thread", "pins", "members", "search"]) $(`tab-${name}`).hidden = name !== tab;
+  if (tab === "members") guard(loadMembers)();
 }
 
 function setView(view) {
@@ -288,6 +295,7 @@ async function loadChannels(signal) {
   const next = r.data.channels;
   const changed = JSON.stringify(next) !== JSON.stringify(state.channels);
   state.channels = next;
+  if (state.next == null && Number.isInteger(r.data.next)) state.next = r.data.next;
   if (changed) { renderRail(); renderHead(); }
   return true;
 }
@@ -334,6 +342,7 @@ async function open(id) {
   state.messages = [];
   state.thread = null;
   state.pins = [];
+  state.members = [];
   clearRefusal($("composer-refusal"));
   clearRefusal($("pins-refusal"));
   renderRail();
@@ -341,6 +350,7 @@ async function open(id) {
   renderMessages(true);
   renderThread();
   renderPins();
+  renderMembers();
   setView("main");
   const c = openChannel();
   if (!c) return;
@@ -351,6 +361,7 @@ async function open(id) {
   renderMessages(true);
   await markSeen();
   await loadPins();
+  if (state.tab === "members") await loadMembers();
 }
 
 async function loadPins(signal) {
@@ -363,6 +374,63 @@ async function loadPins(signal) {
   clearRefusal($("pins-refusal"));
   state.pins = r.data.pins;
   renderPins();
+}
+
+async function loadMembers(signal) {
+  const c = openChannel();
+  if (!c) { state.members = []; renderMembers(); return; }
+  const r = await call("channel.members", { channel: target(c) }, signal);
+  if (state.open !== c.id) return;
+  const refusal = refusalOf(r);
+  if (refusal) { showRefusal($("member-refusal"), refusal); return; }
+  state.members = r.data.members;
+  renderMembers();
+}
+
+function renderMembers() {
+  const rows = state.members.map((m) => h("li", { class: "member" },
+    h("span", { class: "label", text: `${m.id}${m.kind === "agent" ? ` · ${m.person}` : ""}${m.read_only ? " read-only" : ""}` }),
+    state.me && m.id !== state.me.id
+      ? h("button", { type: "button", "data-key": `dm:${m.id}`, "data-dm": m.id, text: "message" })
+      : null));
+  keepFocus($("members"), () => $("members").replaceChildren(...rows));
+}
+
+function channelLabel(id) {
+  const c = state.channels.find((x) => x.id === id);
+  return c ? `${c.dm ? "@" : "#"}${c.name}` : `id:${id}`;
+}
+
+function renderFound() {
+  const rows = state.found.map((m) => h("li", {},
+    h("button", {
+      type: "button",
+      class: "hit",
+      "data-key": `found:${m.channel}:${m.number}`,
+      "data-channel": m.channel,
+      "data-number": m.number,
+    },
+    h("span", { class: "meta", text: `${channelLabel(m.channel)} · ${m.author} · ${fmtTime(m.at_ms)}` }),
+    h("span", { class: "body-text", text: m.text }))));
+  keepFocus($("found"), () => $("found").replaceChildren(...rows));
+  $("found-more").hidden = state.foundNext == null;
+}
+
+async function search(more) {
+  const query = more ? state.foundQuery : $("search-q").value.trim();
+  if (!query) return;
+  const args = { query };
+  if (more && state.foundNext != null) args.before = state.foundNext;
+  const r = await call("channel.search", args);
+  const refusal = refusalOf(r);
+  setTab("search");
+  if (!WIDE.matches) setView("side");
+  if (refusal) { showRefusal($("search-refusal"), refusal); return; }
+  clearRefusal($("search-refusal"));
+  state.foundQuery = query;
+  state.found = more ? [...state.found, ...r.data.messages] : r.data.messages;
+  state.foundNext = Number.isInteger(r.data.next) ? r.data.next : null;
+  renderFound();
 }
 
 function mergeMessages(got) {
@@ -387,23 +455,26 @@ async function refresh(signal) {
   await markSeen(signal);
 }
 
-// The one live loop. One channel.wait is ever outstanding; a pass is never
-// shorter than MIN_LOOP_MS, so a failing wait cannot spin.
+// The one live loop. One channel.wait is ever outstanding. It follows a
+// position: list gives the first one, each wait gives the next.
 async function liveLoop(signal) {
-  let waiting = null;
   while (!signal.aborted) {
     const started = Date.now();
-    if (!waiting) {
-      waiting = call("channel.wait", { timeout: WAIT_SECONDS }, signal)
-        .catch(() => null)
-        .finally(() => { waiting = null; });
-    }
-    await Promise.race([waiting, sleep(MIN_LOOP_MS, signal)]);
-    if (signal.aborted) return;
-    try { await refresh(signal); } catch (e) {
+    let good = false;
+    try {
+      if (state.next == null) {
+        await loadChannels(signal);
+        good = state.next != null;
+      } else {
+        const r = await call("channel.wait", { after: state.next, timeout: WAIT_SECONDS }, signal);
+        good = r.status === "ok" && Boolean(r.data) && Number.isInteger(r.data.next);
+        if (good) state.next = r.data.next;
+        await refresh(signal);
+      }
+    } catch (e) {
       if (e === SIGNED_OUT || e.name === "AbortError") return;
     }
-    await sleep(Math.max(0, MIN_LOOP_MS - (Date.now() - started)), signal);
+    await sleep(Math.max(0, (good ? PASS_MS : RETRY_MS) - (Date.now() - started)), signal);
   }
 }
 
@@ -415,14 +486,16 @@ function showSignedOut() {
 }
 
 function clearDom() {
-  for (const id of ["channels", "directs", "messages", "thread", "pins"]) $(id).replaceChildren();
+  for (const id of ["channels", "directs", "messages", "thread", "pins", "members", "found"]) $(id).replaceChildren();
   for (const id of ["ctitle", "ctopic", "who", "newchan-note", "member-note", "replying-to"]) $(id).textContent = "";
-  for (const id of ["composer-refusal", "pins-refusal", "newchan-refusal", "member-refusal"]) clearRefusal($(id));
+  for (const id of ["composer-refusal", "pins-refusal", "newchan-refusal", "member-refusal", "search-refusal"]) clearRefusal($(id));
+  $("found-more").hidden = true;
   $("replying").hidden = true;
   $("text").value = "";
   $("text").disabled = true;
   $("newchan-form").reset();
   $("member-form").reset();
+  $("search-form").reset();
 }
 
 function signedOut() {
@@ -435,6 +508,11 @@ function signedOut() {
   state.thread = null;
   state.pins = [];
   state.seenTo.clear();
+  state.next = null;
+  state.members = [];
+  state.found = [];
+  state.foundNext = null;
+  state.foundQuery = "";
   sending = false;
   clearDom();
   showSignedOut();
@@ -624,6 +702,32 @@ $("member-form").addEventListener("submit", guard(async (e) => {
   $("member-person").value = "";
   $("member-agent").checked = false;
   $("member-readonly").checked = false;
+  await loadMembers();
+}));
+
+$("members").addEventListener("click", guard(async (e) => {
+  const b = e.target.closest("[data-dm]");
+  if (!b) return;
+  const r = await call("channel.dm", { member: b.dataset.dm });
+  const refusal = refusalOf(r);
+  if (refusal) { showRefusal($("member-refusal"), refusal); return; }
+  clearRefusal($("member-refusal"));
+  await loadChannels();
+  await open(r.data.id);
+}));
+
+$("search-form").addEventListener("submit", guard(async (e) => {
+  e.preventDefault();
+  await search(false);
+}));
+
+$("found-more").addEventListener("click", guard(() => search(true)));
+
+$("found").addEventListener("click", guard(async (e) => {
+  const b = e.target.closest("[data-channel]");
+  if (!b) return;
+  await open(Number(b.dataset.channel));
+  document.querySelector(`#messages [data-number="${Number(b.dataset.number)}"]`)?.scrollIntoView({ block: "center" });
 }));
 
 boot();

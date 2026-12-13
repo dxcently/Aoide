@@ -5,10 +5,15 @@ const me = { id: "dana", person: "dana", kind: "person" };
 const now = Date.now();
 const min = 60000;
 
+const member = (id, person = id, kind = "person", read_only = false) => ({ id, person, kind, read_only });
+
 const chans = [
-  { id: 1, name: "general", topic: "the office", dm: false, cursor: 4, creator: "dana", post: true, last: 7 },
-  { id: 2, name: "notes", topic: "read only for you", dm: false, cursor: 0, creator: "sam", post: false, last: 1 },
-  { id: 3, name: "sam", topic: "", dm: true, cursor: 0, creator: "sam", post: true, last: 1 },
+  { id: 1, name: "general", topic: "the office", dm: false, cursor: 4, creator: "dana", post: true, last: 7,
+    members: [member("dana"), member("sam"), member("wren", "dana", "agent")] },
+  { id: 2, name: "notes", topic: "read only for you", dm: false, cursor: 0, creator: "sam", post: false, last: 1,
+    members: [member("sam"), member("dana", "dana", "person", true)] },
+  { id: 3, name: "sam", topic: "", dm: true, cursor: 0, creator: "sam", post: true, last: 1,
+    members: [member("dana"), member("sam")] },
 ];
 
 const msg = (channel, number, author, person, text, extra = {}) => ({
@@ -47,21 +52,45 @@ function info(c) {
 }
 
 function run(tool, a) {
-  if (tool === "channel.list") return ok("channels", { channels: chans.map(info) });
+  if (tool === "channel.list") return ok("channels", { channels: chans.map(info), next: messages.length });
+  if (tool === "channel.wait") return ok("nothing new", a.after == null ? { messages: [] } : { messages: [], next: a.after });
+  if (tool === "channel.dm") {
+    const known = chans.flatMap((x) => x.members).some((x) => x.id === a.member);
+    if (a.member === me.id) return fail("You cannot open a direct channel with yourself.", "a direct channel has two members", "aoide channel list");
+    if (!known) return fail(`No member \`${a.member}\`.`, "you share no channel with that member", "aoide channel list");
+    let d = chans.find((x) => x.dm && x.name === a.member);
+    if (!d) {
+      d = { id: chans.length + 1, name: a.member, topic: "", dm: true, cursor: 0, creator: me.id, post: true, last: 0, members: [member(me.id), member(a.member)] };
+      chans.push(d);
+      pins[d.id] = [];
+    }
+    return ok(`direct channel with ${a.member} is id:${d.id}`, { id: d.id, channel: `id:${d.id}`, name: a.member });
+  }
+  if (tool === "channel.search") {
+    const needle = a.query.toLowerCase();
+    const hits = messages
+      .map((m, i) => ({ m, pos: i + 1 }))
+      .filter(({ m, pos }) => !m.removed && m.text.toLowerCase().includes(needle) && (a.before == null || pos < a.before))
+      .reverse();
+    const page = hits.slice(0, 2);
+    return ok(`${page.length} messages matching`, { messages: page.map((x) => x.m), next: hits.length > 2 ? page[page.length - 1].pos : null });
+  }
   if (tool === "channel.create") {
     if (chans.some((c) => c.name === a.name)) return fail(`A channel named \`${a.name}\` already exists.`, "channel names are unique", "aoide channel list");
     const c = { id: chans.length + 1, name: a.name, topic: a.topic || "", dm: false, cursor: 0, creator: me.id, post: true, last: 0 };
+    c.members = [member(me.id)];
     chans.push(c);
     pins[c.id] = [];
     return ok(`created channel ${a.name}`, { id: c.id, name: c.name });
   }
   const c = resolve(a.channel);
-  if (tool === "channel.wait") return ok("nothing addressed to you", { messages: [] });
   if (!c) return fail(`No channel named \`${a.channel}\`.`, "you can read no such channel", "aoide channel list");
   if (tool === "channel.add") {
     if (c.creator !== me.id) return fail("You may not do that here.", "this needs the channel's creator", "ask the channel's creator");
+    c.members.push(member(a.member, a.person || a.member, a.agent ? "agent" : "person", Boolean(a["read-only"])));
     return ok(`added ${a.member} to ${c.name}`, null);
   }
+  if (tool === "channel.members") return ok("members", { members: c.members });
   if (tool === "channel.read") {
     const after = a.after ?? c.cursor;
     return ok("messages", { messages: messages.filter((m) => m.channel === c.id && m.number > after).slice(0, a.limit || 50) });
