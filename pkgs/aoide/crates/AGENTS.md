@@ -180,7 +180,13 @@ A call through the net door (`Door::Net`) is one that arrived over the HTTP
 door with a token. Every command the net door opens also declares a `level`,
 the lowest level its caller must hold (`read-only`, `member`, `admin`; absent
 means admin). `Command::check` refuses a net caller below that level before the
-command's arguments are read, whatever door the call came by.
+handler runs, whatever door the call came by; the door parses the call's
+arguments into an invocation first.
+
+A command that opens `Door::Net` must not read `inv.door` through a wildcard or
+a `!= Door::Mcp` arm. Conduct's send, mail and session code treats every
+non-Mcp door as local, so each such arm names `Door::Net` beside `Door::Mcp`
+before any command that opens `Door::Net` can reach it.
 
 ## Listing layout
 

@@ -49,17 +49,27 @@ pub(crate) use aoide_protocol::audit_log_path;
 /// Every path here also appends to the single audit log — both doors inherit
 /// the same policy surface (concepts/Governance).
 pub fn dispatch(inv: &Invocation) -> Outcome {
+    dispatch_in(registry(), inv)
+}
+
+/// [`dispatch`] over the given registry, so a test can dispatch a stub it builds.
+fn dispatch_in(registry: &Registry, inv: &Invocation) -> Outcome {
     let cmd = inv.dotted();
-    let meta = registry().get(&inv.path);
+    let meta = registry.get(&inv.path);
 
     let outcome = match meta {
         // A stub closed to this door is refused by the gate, never answered as a stub.
         Some(m) if m.implemented || !m.opens(inv.door) => m.invoke("aoide", inv),
-        Some(m) => Outcome::not_implemented(cmd.clone(), m.gated).with_data(serde_json::json!({
-            "path": m.path,
-            "args": inv.args,
-            "flags": inv.flags,
-        })),
+        // An open stub is gated too: `check` answers its door, flag and level refusals,
+        // and only a call it lets through gets the stub envelope.
+        Some(m) => match m.check("aoide", &mut inv.clone()) {
+            Err(refusal) => refusal.into_outcome(cmd.clone()),
+            Ok(()) => Outcome::not_implemented(cmd.clone(), m.gated).with_data(serde_json::json!({
+                "path": m.path,
+                "args": inv.args,
+                "flags": inv.flags,
+            })),
+        },
         None => Outcome::usage(
             cmd.clone(),
             format!("unknown command: `{}`", cmd.replace('.', " ")),
@@ -204,6 +214,50 @@ mod tests {
         assert_eq!(out.render(false).1, crate::output::exit::NOT_IMPLEMENTED);
         assert!(out.gated, "content.approve is a gated command");
         assert_eq!(out.data.unwrap()["args"][0], "/tmp/dusk");
+    }
+
+    fn never_run(_: &Invocation) -> Outcome {
+        panic!("a stub has no handler to run")
+    }
+
+    /// Finding 1: an open stub passes the gate before its envelope. A net caller
+    /// below the stub's level (blank, so admin) gets the level refusal; the same
+    /// stub from the CLI door still gets the stub envelope, byte for byte.
+    #[test]
+    fn an_open_stub_passes_the_gate_before_its_envelope() {
+        let mut reg = aoide_protocol::registry::Registry::new();
+        reg.insert(aoide_protocol::registry::cmd!(
+            path: ["stub", "open"],
+            summary: "A stub.",
+            args: [],
+            flags: [],
+            gated: false,
+            implemented: false,
+            handler: never_run,
+            doors: &[Door::Cli, Door::Net],
+        ));
+        let log = aoide_test_support::unique_tmp("dispatch-stub-gate").join("log");
+        let mut base = inv(&["stub", "open"], &[]);
+        base.flags.insert("audit-log".to_string(), log.display().to_string());
+
+        let net = Invocation { door: Door::Net, ..base.clone() };
+        let caller = aoide_protocol::caller::NetCaller {
+            agent: "claude-7".into(),
+            person: "ana".into(),
+            kind: aoide_protocol::caller::NetKind::Agent,
+            grant: aoide_protocol::caller::Level::ReadOnly,
+            ceiling: aoide_protocol::caller::Level::Admin,
+            clearance: aoide_protocol::caller::Level::Admin,
+        };
+        let refused = aoide_protocol::caller::with_net_caller(caller, || dispatch_in(&reg, &net));
+        assert_ne!(refused.status, Status::NotImplemented, "{refused:?}");
+        assert!(refused.message.contains("needs the admin level"), "{}", refused.message);
+
+        let cli = dispatch_in(&reg, &base);
+        assert_eq!(cli.status, Status::NotImplemented, "{cli:?}");
+        let expected = Outcome::not_implemented("stub.open", false)
+            .with_data(serde_json::json!({ "path": ["stub", "open"], "args": [], "flags": base.flags }));
+        assert_eq!(serde_json::to_string(&cli).unwrap(), serde_json::to_string(&expected).unwrap());
     }
 
     /// Finding 3: a stub closed to a door is refused at that door, the same way

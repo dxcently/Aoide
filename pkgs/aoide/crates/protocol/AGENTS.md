@@ -69,9 +69,11 @@
 - **`level` IS a gate; `approves`, `launches`, `kind` and `verb` are marks.**
   When a `NetCaller` is set (`caller::net_caller`), `Command::check` refuses a
   caller whose `NetCaller::level()` is below the command's `level`, before the
-  command's arguments are read. A command's `level` defaults to admin, and a
+  handler runs (the door parses the call's arguments into an invocation first).
+  A command's `level` defaults to admin, and a
   net caller's level is the lowest of its grant, its person's ceiling and its
-  person's clearance (`Level::floor` is read-only, the default of a level held).
+  person's clearance for an agent, and its person's clearance alone for a
+  person (`Level::floor` is read-only, the default of a level held).
   A call through `Door::Net` with no caller is refused as a fault. The reason
   and fix text never print the caller's three layers.
 - **`approves`, `launches`, `kind` and `verb` are marks, not gates.**

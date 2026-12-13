@@ -243,7 +243,7 @@ pub fn refuse_empty_person(command: &str, person: Option<&str>) -> Option<Outcom
 
 /// `--grant` belongs to an agent token: a person's own token acts at the
 /// person's clearance, so a grant with no `--person` is refused.
-pub fn refuse_grant_without_person(command: &str, person: Option<&str>, grant: Option<&str>) -> Option<Outcome> {
+pub(crate) fn refuse_grant_without_person(command: &str, person: Option<&str>, grant: Option<&str>) -> Option<Outcome> {
     (person.is_none() && grant.is_some()).then(|| {
         Outcome::refuse(
             command,
@@ -279,8 +279,13 @@ fn io_refusal(command: &str, what: &str, e: &io::Error) -> Outcome {
 }
 
 pub(crate) fn handle_add(inv: &Invocation) -> Outcome {
+    add_in(&path(), inv, seen_caller())
+}
+
+/// `mcp token add` over the tokens file at `path`, for a caller seen as `seen`.
+fn add_in(path: &Path, inv: &Invocation, seen: Caller) -> Outcome {
     let cmd = inv.dotted();
-    if let Some(refusal) = refuse_unless_person(&cmd, seen_caller()) {
+    if let Some(refusal) = refuse_unless_person(&cmd, seen) {
         return refusal;
     }
     let id = inv.args.first().map(String::as_str).unwrap_or_default();
@@ -293,7 +298,7 @@ pub(crate) fn handle_add(inv: &Invocation) -> Outcome {
         return refusal;
     }
     let grant = grant_flag.and_then(Level::parse).unwrap_or_else(Level::floor);
-    match mint(&path(), id, person, grant, now_ms()) {
+    match mint(path, id, person, grant, now_ms()) {
         Ok(token) => {
             let (kind, person) = match person {
                 Some(p) => ("agent", p),
@@ -340,12 +345,17 @@ pub(crate) fn handle_list(inv: &Invocation) -> Outcome {
 }
 
 pub(crate) fn handle_remove(inv: &Invocation) -> Outcome {
+    remove_in(&path(), inv, seen_caller())
+}
+
+/// `mcp token remove` over the tokens file at `path`, for a caller seen as `seen`.
+fn remove_in(path: &Path, inv: &Invocation, seen: Caller) -> Outcome {
     let cmd = inv.dotted();
-    if let Some(refusal) = refuse_unless_person(&cmd, seen_caller()) {
+    if let Some(refusal) = refuse_unless_person(&cmd, seen) {
         return refusal;
     }
     let id = inv.args.first().map(String::as_str).unwrap_or_default();
-    match remove(&path(), id) {
+    match remove(path, id) {
         Ok(true) => Outcome::ok(&cmd, format!("removed the token for {id}")),
         Ok(false) => Outcome::refuse(
             &cmd,
@@ -359,15 +369,20 @@ pub(crate) fn handle_remove(inv: &Invocation) -> Outcome {
 }
 
 pub(crate) fn handle_person_set(inv: &Invocation) -> Outcome {
+    person_set_in(&path(), inv, seen_caller())
+}
+
+/// `mcp person set` over the tokens file at `path`, for a caller seen as `seen`.
+fn person_set_in(path: &Path, inv: &Invocation, seen: Caller) -> Outcome {
     let cmd = inv.dotted();
-    if let Some(refusal) = refuse_unless_person(&cmd, seen_caller()) {
+    if let Some(refusal) = refuse_unless_person(&cmd, seen) {
         return refusal;
     }
     let id = inv.args.first().map(String::as_str).unwrap_or_default();
     // The registry checked both values against `Level::NAMES`; the floor is the fail-closed fallback.
     let level = |flag: &str| inv.flags.get(flag).and_then(|v| Level::parse(v)).unwrap_or_else(Level::floor);
     let (clearance, ceiling) = (level("clearance"), level("ceiling"));
-    match set_person(&path(), id, clearance, ceiling) {
+    match set_person(path, id, clearance, ceiling) {
         Ok(()) => Outcome::ok(&cmd, format!("{id}: clearance {}, agent ceiling {}", clearance.as_str(), ceiling.as_str()))
             .with_data(json!({ "id": id, "clearance": clearance.as_str(), "ceiling": ceiling.as_str() })),
         Err(e) => io_refusal(&cmd, "could not set the person's levels", &e),
@@ -377,6 +392,7 @@ pub(crate) fn handle_person_set(inv: &Invocation) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use aoide_protocol::output::Status;
 
     fn tmp(tag: &str) -> PathBuf {
         let dir = aoide_test_support::unique_tmp(&format!("mcp-tokens-{tag}"));
@@ -515,25 +531,88 @@ mod tests {
         assert!(refuse_grant_without_person("mcp.token.add", None, None).is_none());
     }
 
+    fn inv(path: &[&str], args: &[&str], flags: &[(&str, &str)]) -> Invocation {
+        Invocation {
+            path: path.iter().map(|s| s.to_string()).collect(),
+            args: args.iter().map(|s| s.to_string()).collect(),
+            flags: flags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            door: aoide_protocol::Door::Cli,
+        }
+    }
+
+    const ADD: &[&str] = &["mcp", "token", "add"];
+    const REMOVE: &[&str] = &["mcp", "token", "remove"];
+    const PERSON_SET: &[&str] = &["mcp", "person", "set"];
+
+    #[test]
+    fn add_with_a_person_and_no_grant_stores_read_only() {
+        let p = tmp("add-default");
+        let out = add_in(&p, &inv(ADD, &["claude-7"], &[("person", "ana")]), Caller::Person);
+        assert_eq!(out.status, Status::Ok, "{out:?}");
+        assert_eq!(load(&p).unwrap().tokens[0].grant, Level::ReadOnly);
+    }
+
+    #[test]
+    fn add_with_a_grant_stores_that_grant() {
+        let p = tmp("add-grant");
+        let out = add_in(&p, &inv(ADD, &["claude-7"], &[("person", "ana"), ("grant", "member")]), Caller::Person);
+        assert_eq!(out.status, Status::Ok, "{out:?}");
+        assert_eq!(load(&p).unwrap().tokens[0].grant, Level::Member);
+    }
+
+    #[test]
+    fn add_from_an_agent_session_or_an_unknown_caller_refuses_and_writes_nothing() {
+        for seen in [Caller::AgentSession, Caller::Unknown] {
+            let p = tmp("add-refused");
+            let out = add_in(&p, &inv(ADD, &["claude-7"], &[("person", "ana")]), seen);
+            assert_eq!(out.status, Status::Error, "{seen:?}: {out:?}");
+            assert!(!p.exists(), "{seen:?}: a refused add writes no file");
+        }
+    }
+
+    #[test]
+    fn remove_from_an_agent_session_or_an_unknown_caller_refuses_and_writes_nothing() {
+        for seen in [Caller::AgentSession, Caller::Unknown] {
+            let p = tmp("remove-refused");
+            mint(&p, "claude-7", Some("ana"), Level::Member, 1).unwrap();
+            let before = std::fs::read(&p).unwrap();
+            let out = remove_in(&p, &inv(REMOVE, &["claude-7"], &[]), seen);
+            assert_eq!(out.status, Status::Error, "{seen:?}: {out:?}");
+            assert_eq!(std::fs::read(&p).unwrap(), before, "{seen:?}: a refused remove writes nothing");
+        }
+    }
+
+    #[test]
+    fn person_set_stores_clearance_as_clearance_and_ceiling_as_ceiling() {
+        let p = tmp("person-set");
+        let flags = [("clearance", "member"), ("ceiling", "read-only")];
+        let out = person_set_in(&p, &inv(PERSON_SET, &["ana"], &flags), Caller::Person);
+        assert_eq!(out.status, Status::Ok, "{out:?}");
+        assert_eq!(
+            load(&p).unwrap().people,
+            vec![Person { id: "ana".into(), clearance: Level::Member, ceiling: Level::ReadOnly }]
+        );
+    }
+
+    #[test]
+    fn remove_keeps_the_people_list() {
+        let p = tmp("remove-people");
+        set_person(&p, "ana", Level::Admin, Level::Member).unwrap();
+        mint(&p, "claude-7", Some("ana"), Level::Admin, 1).unwrap();
+        let out = remove_in(&p, &inv(REMOVE, &["claude-7"], &[]), Caller::Person);
+        assert_eq!(out.status, Status::Ok, "{out:?}");
+        let file = load(&p).unwrap();
+        assert!(file.tokens.is_empty(), "the token is gone");
+        assert_eq!(file.people, vec![Person { id: "ana".into(), clearance: Level::Admin, ceiling: Level::Member }]);
+    }
+
     #[test]
     fn person_set_from_an_unchecked_session_is_refused_and_writes_nothing() {
-        let _lock = crate::env_lock().lock().unwrap_or_else(|e| e.into_inner());
-        let dir = aoide_test_support::unique_tmp("mcp-person-set");
-        std::fs::create_dir_all(&dir).unwrap();
-        let saved = aoide_test_support::EnvSaver::capture(&["AOIDE_STATE_DIR"]);
-        std::env::set_var("AOIDE_STATE_DIR", &dir);
-        let inv = Invocation {
-            path: vec!["mcp".into(), "person".into(), "set".into()],
-            args: vec!["ana".into()],
-            flags: [("clearance".to_string(), "admin".to_string()), ("ceiling".to_string(), "admin".to_string())]
-                .into_iter()
-                .collect(),
-            door: aoide_protocol::Door::Cli,
-        };
-        let out = handle_person_set(&inv);
-        drop(saved);
-        assert_eq!(out.status, aoide_protocol::output::Status::Error, "{out:?}");
-        assert!(!dir.join(FILE).exists(), "a refused set writes no file");
+        let p = tmp("person-set-unknown");
+        let flags = [("clearance", "admin"), ("ceiling", "admin")];
+        let out = person_set_in(&p, &inv(PERSON_SET, &["ana"], &flags), Caller::Unknown);
+        assert_eq!(out.status, Status::Error, "{out:?}");
+        assert!(!p.exists(), "a refused set writes no file");
     }
 
     #[test]

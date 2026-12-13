@@ -268,10 +268,12 @@ terminal's rights to its remote callers.
   `<state dir>/mcp-tokens.json` (mode 0600). The text is shown once, at minting.
   The same file holds one record per person: a clearance (what the person may
   do) and an agent ceiling (the most the person's agents may get), set by
-  `aoide mcp person set`. An agent token holds a grant (`--grant`). A call's
-  level is the lowest of grant, ceiling and clearance, computed from the file
-  on every request. A level the file does not know fails the load, and the door
-  answers 401.
+  `aoide mcp person set`. An agent token holds a grant (`--grant`, read-only
+  when absent). An agent's call acts at the lowest of its grant, its person's
+  ceiling and its person's clearance. A person's own token acts at the
+  clearance alone, since the ceiling bounds agents only. Both are computed from
+  the file on every request. A level the file does not know fails the load, and
+  the door answers 401.
   `aoide mcp token add|list|remove` and `mcp person set` are Cli-only. `add`,
   `remove` and `person set` refuse
   unless a person is calling: they refuse a sealed agent session, and they
@@ -279,7 +281,10 @@ terminal's rights to its remote callers.
   mint's message is withheld from the audit log, which keeps the text out of
   `$AOIDE_ROOT/log`. A process of the same user that writes the token file
   directly is not stopped by this guard: the same residual as every same-user
-  file until agents run as their own users.
+  file until agents run as their own users. The file is rewritten whole by each
+  `mcp token` and `mcp person` command, with no lock, so two that run at the
+  same moment can lose one change. Run them one at a time, and check with
+  `aoide mcp token list --json`.
 - `a2a` — the serve half of A2A (JSON-RPC/HTTP/SSE); the client half stays in
   `aoide-client`. Both `message/send` arms park what they are given and deliver
   nothing, so neither files into the mailbase (messaging plan P-M1,

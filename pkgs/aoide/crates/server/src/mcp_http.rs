@@ -679,6 +679,8 @@ mod tests {
             &json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": { "name": "channel.list", "arguments": {} } }),
         );
         assert_eq!(status, 503);
+        let other = mcp_tokens::mint(&f.tokens, "claude-8", Some("ana"), Level::Admin, 1).unwrap();
+        assert_eq!(outcome(f.addr, &other, "channel.list", json!({})).0, "ok", "another token has its own slots");
         for w in waiters {
             assert_eq!(w.join().unwrap()["status"], "ok");
         }
