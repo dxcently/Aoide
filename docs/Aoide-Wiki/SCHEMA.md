@@ -4,7 +4,7 @@ This is the knowledge wiki for the **Aoide** project on this machine. When you p
 
 ## What this is
 
-The standalone wiki for the Aoide project — the agent-agnostic Hyprland/Quickshell desktop framework. One project, one wiki: this is **not** a registry of many projects. Plain markdown, readable in any viewer, authored for agents.
+The standalone wiki for the Aoide project — two products in one repo: the engine, Aoide, and Strillix, the OS built on it. One project, one wiki: this is **not** a registry of many projects. Plain markdown, readable in any viewer, authored for agents.
 
 ## Read the whole thing
 
@@ -78,8 +78,10 @@ concepts/Lexicon.md
 concepts/Package-Layout.md
 concepts/Plugin-Architecture.md
 concepts/Snowflake-Anatomy.md
+concepts/cli/Apps-Commands.md
 concepts/cli/Channel-Commands.md
 concepts/cli/CLI-Reference.md
+concepts/cli/Clipboard-Commands.md
 concepts/cli/Conductor-TUI.md
 concepts/cli/Content-and-Hooks.md
 concepts/cli/Doors-and-Nodes.md
@@ -95,6 +97,7 @@ concepts/desktop/Gadget-Dock.md
 concepts/desktop/Terminal-Commander.md
 concepts/desktop/Widget-Bridge-Contract.md
 concepts/desktop/Widget-Maker.md
+concepts/desktop/Widget-Preview.md
 concepts/governance/Clone-and-Run.md
 concepts/governance/Governance.md
 concepts/governance/Rebuild-Gate.md
@@ -107,6 +110,7 @@ concepts/orchestration/Conductor-3D-DAG.md
 concepts/orchestration/Conductor-Channel.md
 concepts/orchestration/Content-Pipeline.md
 concepts/orchestration/Loop-Protocol.md
+concepts/orchestration/Managed-Task-Wrapper.md
 concepts/orchestration/Node-Federation.md
 concepts/orchestration/Node-Transport.md
 concepts/orchestration/Pairing-Ceremony.md
@@ -125,6 +129,7 @@ entities/Stylix.md
 entities/aoide-cli.md
 entities/aoided.md
 entities/dxflake.md
+entities/skwd-wall.md
 entities/theme.md
 entities/strillix.md
 entities/shellbridge.md

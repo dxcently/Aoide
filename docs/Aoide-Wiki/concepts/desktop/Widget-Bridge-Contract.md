@@ -225,7 +225,7 @@ the span tree of one of its turns (the newest, or the one the optional `turn`
 string names). The daemon re-execs the existing CLI (`aoide session trace <id>
 --tail N --clip … --json`, plus `--turn <turn>` when one is named and
 `--subagent <call>` when `subagent` is,
-[[Eidolon-Trace]]) and answers one JSON line:
+`docs/architecture/EIDOLON-TRACE.md`) and answers one JSON line:
 
 ```json
 {"ok":true,"sessionId":"…","clip":"line","lines":12,"trace":"…jsonl",

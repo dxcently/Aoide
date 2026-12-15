@@ -29,7 +29,7 @@ Color roles (same theme/base16 contract as the rice):
 
 A terminal has no GPU pipeline — but ratatui's `canvas::Canvas` with `Marker::Braille` gives a 2×4-dots-per-cell raster and already rasterizes arbitrary `Line` shapes, and `ctx.print` places text at canvas coordinates. So the only genuinely new machinery is a **tiny software 3D projector**: world-space boxes → camera transform → perspective divide → canvas coords. No hidden-surface removal needed — the aesthetic IS wireframe; depth is communicated by dimming, not occlusion.
 
-## Architecture (pkgs/aoide, new module `src/conductor/spatial.rs` + rework of `graphview.rs`)
+## Architecture (crate `pkgs/aoide/crates/conductor`, new module `src/spatial.rs` + rework of `graphview.rs`)
 
 1. **Math core (`spatial.rs`, hand-rolled, zero new crates)** — `Vec3`, a 4×4 (or 3×4) transform, orbit camera (yaw/pitch/distance around scene centroid), perspective projection with the vanishing point at canvas center (matches the rice's vanishing-point rule). ~120 lines + unit tests that project known cube corners to known coords.
 2. **Scene layout** — deterministic DAG→3D placement from `graph::build_graph` (never re-derived): projects on a deep back plane (z = far), their sessions mid-field, spawned children forward; x spread by sibling index, y by lane/grouping. Node = 12-edge hollow box sized by kind; label anchored at the box's top-left projected corner (declutter rule below).

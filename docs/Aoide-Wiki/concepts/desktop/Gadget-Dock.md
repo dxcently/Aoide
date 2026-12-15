@@ -19,10 +19,10 @@ the rices ([[Self-Ricing]]), not on this page.*
 
 **Status: the rice's own bodies paint.** The dock and its gadgets are
 per-rice widget bodies — `rices/sonata/widgets/{dock,conductor,
-terminals,meters,power,usage,wallpaper,wallpaper-picker}.qml` plus the shared
+terminals,meters,power,usage,wallpaper-picker}.qml` plus the shared
 frame ([[Rice-Anatomy]]) — resolved by slot NAME through the staging engine,
 with sonata as the fallback. The lane's `pkgs/strillix-shell/qml/` carries the
-mechanism (`RiceGadgets.qml`, `GadgetFrame.qml`, `WidgetSlot.qml`), not a
+mechanism (`RiceGadgets.qml`, `WidgetSlot.qml`), not a
 second copy of a body: a change to what renders lands in a rice's file.
 
 ## What the dock holds
@@ -115,7 +115,7 @@ fore-edge also peeks out on its own, unprompted, whenever any session is
 way acknowledges it). The dock is **non-exclusive** — it reserves no screen
 space.
 
-**Geometry.** `AoidePanel.qml` derives the panel's height (`panelH`) from
+**Geometry.** The dock body (`rices/sonata/widgets/dock.qml`) derives the panel's height (`panelH`) from
 `screen.height * 0.92`, capped at that fraction of the output, rather than
 from the height of the gadget column it stacks
 ([[Widget-Maker#Sizing — content decides, never the screen]]).

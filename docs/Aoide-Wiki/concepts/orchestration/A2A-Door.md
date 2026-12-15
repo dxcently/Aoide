@@ -222,7 +222,7 @@ the conductor) approves it there. Enabling the door is admitted at
   key a charter does not list holds nothing in that mesh however it is paired.
   Local `aoide node allow <name> <cap> off --mesh <m>` narrows a charter line and
   wins over it; nothing local widens one. See
-  [[HTTPS-Mesh-API]]'s "Trust per mesh".
+  `docs/architecture/HTTPS-MESH-API.md`'s "Trust per mesh".
 - **A secrets-broker-resolved bearer takes precedence over the file.**
   `a2a serve --bearer-secret <name>` (or `AOIDE_A2A_BEARER_SECRET`) names a
   secret this door resolves through the local [[Secrets-Broker]] as consumer

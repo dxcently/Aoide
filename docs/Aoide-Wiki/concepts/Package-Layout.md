@@ -8,9 +8,10 @@ tags: [aoide, architecture, rust, cli, crate, blueprint]
 # Package Layout — the pi-Style Crate Split
 
 **Status: both splits are complete.** `pkgs/aoide` is a virtual Cargo
-workspace of **14 crates** — `protocol`, `storage`, `conduct`, `client`,
-`server`, `channels`, `rice`, `conductor`, `cli`, `test-support`, `upkeep`, `strillix`,
-`screen`, `secrets` — assembled into **two binaries**: `aoide`/`aoided`
+workspace of **16 crates** — `aoide-channels`, `aoide-cli`, `aoide-client`,
+`aoide-conduct`, `aoide-conductor`, `aoide-door`, `ground`, `aoide-protocol`,
+`aoide-screen`, `aoide-secrets`, `aoide-server`, `aoide-storage`, `strillix`,
+`strillix-rice`, `aoide-test-support`, `aoide-upkeep` — assembled into **two binaries**: `aoide`/`aoided`
 (core) and `strillix` (paint). This is the
 [pi](https://github.com/earendil-works/pi)-style split; grounded in the
 repo's `docs/architecture/PACKAGE-LAYOUT.md`, which this page mirrors in the
@@ -54,23 +55,25 @@ rices manifest).
 | *(none)* | **`secrets`** | aoide-unique: the socket-only credential broker |
 | *(none)* | **`management`** (unbuilt) | the privileged hands — see Status below |
 
-## The 14 landed crates
+## The 16 landed crates
 
 | crate | charter | app | commands it registers |
 |---|---|---|---|
-| **protocol** | The contract: registry, schema doc, `Outcome` envelope + exit codes, `Door`, audit event classes, A2A-JSON-RPC/MCP wire types, the `cmd!`/`arg!`/`flag!` registration macros. Every door depends on it; it depends on nothing aoide-specific. | both | none (library) |
-| **conduct** | The session core: PTY-backed `conduct` wrap, the session DAG, hook ingestion, liveness reaping. Also owns the `shellbridge`/`notifications` implementation files (a deliberate charter exception — both are entangled with core internals even though their CLI commands register into `strillix`). | both | aoide: `conduct`, `graph.*`, `hooks.install`, `session` (bare — the roster; the retired `who`'s pipeline); strillix: `shellbridge`, `notifications.push` |
-| **server** | `aoided` and the door serve-loops: MCP-over-stdio, the MCP HTTP door with its token store and the channel page, A2A JSON-RPC/HTTP/SSE, listeners, sessions, snapshots, the audit sink. Untrusted input stops here. | aoide | `daemon`, `a2a.serve`, `mcp.token.*`, `mcp.person.set` |
-| **channels** | The channel store and its commands: an ordered, append-only message stream per channel with members, cursors and pins, in one SQLite file. No socket: its commands run through the registry, so the gate, the audit and the MCP doors apply. See [[Channels]]. | aoide | `channel.*` |
-| **client** | Outbound: the A2A client registry + send, the melete adapter, transports that drive external agents and speak to `aoided`. | aoide | `adapter.melete`, `context`, `pair`/`pair.reject`/`pair.watch`, `node.*`, `mesh.*`, `melete.*`, `mail.*` (`mail ring` registers from `conduct`, `mail serve` from `server`) |
-| **storage** | Durable session data + memory persistence: session store, transcript index, stage/state files, the mailbase store, migrations. File-first (seed → build; a real embedded store is the open question below). | aoide | `usage`, `identity`, `config` + `config.set` |
-| **secrets** | The credential broker: a socket-only daemon under its own uid, TOTP-gated parked resolves, `file`/`age` backends, `secrets watch`/`--popup`. See [[Secrets-Broker]]. | aoide | `secrets.*` |
-| **conductor** | The session-DAG TUI (ratatui: app/ui/graphview/theme). Depends on `{protocol, conduct, storage}` via a dependency-injection seam (`App` takes a `DispatchFn`), never on `server`. | aoide | `conductor` |
-| **upkeep** | Mechanical integrity, the working-tree half: `soundcheck` polices gitignored/uncommitted state (`result`, `state/`, stray root files) that `nix flake check` structurally cannot see. Report-only, forever — never moves, deletes, formats, or repairs. | aoide | `soundcheck` |
-| **cli** | The app shell: `aoide`/`aoided` bins, arg parse, the single dispatcher, registry assembly (`commands::all()`), guide/onboarding, and the three root-coupled groups (`meta`, `stubs`, `mcp serve`) that read the fully-assembled registry. Depends on every core domain crate; nothing depends on it. | aoide | `guide`, `schema`, `mcp.serve`, `content.*` (stub), `make`/`update` (stub), `onboard` |
-| **rice** | The ricing/design engine: the native theme engine (schema · resolve · emit), rice/draft/mode/wallpaper/history, the Pantheon design language. Rices portably — no Stylix/NixOS-module dependency in the crate itself. | strillix | `rice.*`, `rice.draft.*`, `rice.mode.*`, `wallpaper.set`, `theme.*`, `rice.declare`, `rice.transpose` (stub), `quickshell.*`, `rice.history.*`, `element.seed` |
-| **screen** | A read-only view onto the desktop for agents plus pointer synthesis: `info`/`shot`/`ocr`/`diff`/`send`, `point` (native `zwlr_virtual_pointer_v1` synthesis). Carved out (P-A1) specifically to isolate wayland/image dependency weight off core. | strillix | `screen.*` |
-| **test-support** | Shared test rig only — scratch dirs, `EnvSaver`, fixture payloads, the single `env_lock`. A dev-dependency, never a production edge. | both (dev-only) | none |
+| **ground** | The neutral host seams and stateless helpers that name neither product: the local socket, peer credentials, OS randomness, the stored-command shell, the git probes, time formatting, the host name, the runtime root, the SHA-256 and hex helpers, the atomic write and lock family, the stage reader, and, on Windows, the process table and the owner-only policy. A leaf: it depends on no workspace crate. `aoide-protocol` and `aoide-storage` link it and re-export each module at its old path. | both | none (library) |
+| **aoide-door** | The client half of `eidolon web`, the loopback door a session serves: blocking HTTP/1.1 over `std::net::TcpStream`, no async runtime, no HTTP library, no GUI crate. The desktop shell reaches a session through this crate and no other. | aoide | none (library) |
+| **aoide-protocol** | The contract: registry, schema doc, `Outcome` envelope + exit codes, `Door`, audit event classes, A2A-JSON-RPC/MCP wire types, the `cmd!`/`arg!`/`flag!` registration macros. Every door depends on it; it depends on nothing aoide-specific. | both | none (library) |
+| **aoide-conduct** | The session core: PTY-backed `conduct` wrap, the session DAG, hook ingestion, liveness reaping. Also owns the `shellbridge`/`notifications` implementation files (a deliberate charter exception — both are entangled with core internals even though their CLI commands register into `strillix`). | both | aoide: `conduct`, `graph.*`, `hooks.install`, `session` (bare — the roster; the retired `who`'s pipeline); strillix: `shellbridge`, `notifications.push` |
+| **aoide-server** | `aoided` and the door serve-loops: MCP-over-stdio, the MCP HTTP door with its token store and the channel page, A2A JSON-RPC/HTTP/SSE, listeners, sessions, snapshots, the audit sink. Untrusted input stops here. | aoide | `daemon`, `a2a.serve`, `mcp.token.*`, `mcp.person.set` |
+| **aoide-channels** | The channel store and its commands: an ordered, append-only message stream per channel with members, cursors and pins, in one SQLite file. No socket: its commands run through the registry, so the gate, the audit and the MCP doors apply. See [[Channels]]. | aoide | `channel.*` |
+| **aoide-client** | Outbound: the A2A client registry + send, the melete adapter, transports that drive external agents and speak to `aoided`. | aoide | `adapter.melete`, `context`, `pair`/`pair.reject`/`pair.watch`, `node.*`, `mesh.*`, `melete.*`, `mail.*` (`mail ring` registers from `conduct`, `mail serve` from `server`) |
+| **aoide-storage** | Durable session data + memory persistence: session store, transcript index, stage/state files, the mailbase store, migrations. File-first (seed → build; a real embedded store is the open question below). | aoide | `usage`, `identity`, `config` + `config.set` |
+| **aoide-secrets** | The credential broker: a socket-only daemon under its own uid, TOTP-gated parked resolves, `file`/`age` backends, `secrets watch`/`--popup`. See [[Secrets-Broker]]. | aoide | `secrets.*` |
+| **aoide-conductor** | The session-DAG TUI (ratatui: app/ui/graphview/theme). Depends on `{protocol, conduct, storage}` via a dependency-injection seam (`App` takes a `DispatchFn`), never on `server`. | aoide | `conductor` |
+| **aoide-upkeep** | Mechanical integrity, the working-tree half: `soundcheck` polices gitignored/uncommitted state (`result`, `state/`, stray root files) that `nix flake check` structurally cannot see. Report-only, forever — never moves, deletes, formats, or repairs. | aoide | `soundcheck` |
+| **aoide-cli** | The app shell: `aoide`/`aoided` bins, arg parse, the single dispatcher, registry assembly (`commands::all()`), guide/onboarding, and the three root-coupled groups (`meta`, `stubs`, `mcp serve`) that read the fully-assembled registry. Depends on every core domain crate; nothing depends on it. | aoide | `guide`, `schema`, `mcp.serve`, `content.*` (stub), `make`/`update` (stub), `onboard` |
+| **strillix-rice** | The ricing/design engine: the native theme engine (schema · resolve · emit), rice/draft/mode/wallpaper/history, the Pantheon design language. Rices portably — no Stylix/NixOS-module dependency in the crate itself. | strillix | `rice.*`, `rice.draft.*`, `rice.mode.*`, `wallpaper.set`, `theme.*`, `rice.declare`, `rice.transpose` (stub), `quickshell.*`, `rice.history.*`, `element.seed` |
+| **aoide-screen** | A read-only view onto the desktop for agents plus pointer synthesis: `info`/`shot`/`ocr`/`diff`/`send`, `point` (native `zwlr_virtual_pointer_v1` synthesis). Carved out (P-A1) specifically to isolate wayland/image dependency weight off core. | strillix | `screen.*` |
+| **aoide-test-support** | Shared test rig only — scratch dirs, `EnvSaver`, fixture payloads, the single `env_lock`. A dev-dependency, never a production edge. | both (dev-only) | none |
 | **strillix** | The second app shell: arg parse, dispatcher, registry assembly for the paint bundle. The one binary allowed to shell out to nix. Never registers `a2a serve`, `conductor`, or any core-only group. | strillix | `guide`, `schema`, `onboard`, `secrets.ask`, `pair.ask`, `pair.show` |
 
 Each binary's command-path set is pinned by its crate's `registry.rs` golden
@@ -79,8 +82,8 @@ see [[Full-Architecture]] for the full per-group breakdown.
 
 ## Two binaries — `aoide`/`aoided` (core) and `strillix` (paint)
 
-Core keeps `aoide`/`aoided` over `protocol` · `storage` · `client` ·
-`conduct` · `server` · `channels` · `conductor` · `upkeep` · `cli`. `strillix` (crate
+Core keeps `aoide`/`aoided` over `ground` · `aoide-protocol` · `aoide-storage` · `aoide-client` ·
+`aoide-conduct` · `aoide-server` · `aoide-channels` · `aoide-secrets` · `aoide-door` · `aoide-conductor` · `aoide-upkeep` · `aoide-cli`. `strillix` (crate
 `strillix`) owns the rice/draft/mode/wallpaper/theme/quickshell/screen/
 shellbridge/notifications command surface — everything that paints, or that only a
 desktop needs.

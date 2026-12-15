@@ -106,12 +106,11 @@ rules and docs layering live in the root `AGENTS.md` itself.
 
 Tier 3 is the **Aoide MCP connector**: a dedicated user-enabled connector,
 separate from the [[Mneme]] connector (the vault door) and the [[Melete]]
-connector (the doer harness), scoped specifically to managing Aoide and its
-components — the rice loop, widget-maker, content pipeline, and daemon
-status. The same one-schema-two-doors rule applies: it is the same generated
-MCP façade as the stdio path, just network-exposed by the user (Tailscale
-tailnet or Cloudflare funnel). It is never agent-enabled; the user enables it
-once and it stays up. The same listener also serves the channel page to people,
+connector (the doer harness). It is the HTTP door (`aoide mcp serve
+--http`), bound to loopback, and it serves only the `channel` commands that
+open to the net door, behind a token an owner mints with `aoide mcp token add`;
+any other tool is an unknown tool. It is never agent-enabled; the user enables
+it once and it stays up. The same listener also serves the channel page to people,
 behind a session cookie that a person's token opens; an agent's token does not.
 
 Its server runs under systemd, not under a conducted session, so attestation
@@ -163,7 +162,7 @@ stream into that door — an idempotent, never-clobbering merge into
 `$KIMI_CODE_HOME` (default `~/.kimi-code`; TOML `[[hooks]]` tables),
 reporting added/present per event.
 `--capture` is a temporary debugging wrap that tees raw payloads to
-`~/Aoide/state/<agent>-hooks.jsonl`. Other agents receive the wrapper or fall
+`$AOIDE_ROOT/state/<agent>-hooks.jsonl`. Other agents receive the wrapper or fall
 back to process-signal states.
 
 ## Related

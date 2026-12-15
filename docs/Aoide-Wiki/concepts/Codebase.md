@@ -273,9 +273,11 @@ their selection (each sets `aoide.enable`):
 Live-side state, all under the runtime root (`$AOIDE_ROOT`, default
 `~/.aoide`), none committed, none load-bearing for the build:
 
-- **Socket:** `$XDG_RUNTIME_DIR/aoide/shellbridge.sock` — the one outbound
-  channel from QML; adapters and widgets bind exactly this path, never compute
-  it.
+- **Sockets:** `$XDG_RUNTIME_DIR/aoide/shellbridge.sock` (core, served by
+  aoided) and `$XDG_RUNTIME_DIR/strillix/bridge.sock` (desktop, served by
+  `strillix shellbridge --run`) — the outbound channels from QML, which
+  `ShellBridge.qml` routes each cmd to one of; adapters and widgets bind exactly
+  these paths, never compute them.
 - **Stage files** split by owner into two trees (command-defrag lane S1):
   `/stage/` holds rice/paint staging — `theme.json` (resolved theme
   colours, written by [[theme]]'s `rice stage`/`wallpaper set`/other emitters at
@@ -374,7 +376,7 @@ One noted hazard: the env-var test mutex in `shellbridge.rs` is module-local
 — fine while each domain crate coordinates its own env-touching tests via
 `aoide-test-support::env_lock()`.
 
-`pkgs/aoide` is a 14-crate workspace across two binaries — see
+`pkgs/aoide` is a 16-crate workspace across two binaries — see
 [[Package-Layout]] for the full crate roster, per-crate charter, and the
 two-binary split.
 
@@ -398,8 +400,8 @@ none a stub (see
 its own `reap.rs` module, split out of `graph.rs`). `pkgs.aoide` carries unit
 tests across the crate (above). The QML tree's non-stub surfaces: the
 [[Gadget-Dock]] files (sonata's `dock.qml` and the gadget bodies its
-slots load), `AoideLauncher.qml` (the launcher), and
-`AoideNotifications.qml` (the notification daemon — per-card body from the
+slots load), the rice's `launcher.qml` (the launcher), and
+`notifications.qml` (the notification daemon — per-card body from the
 rice's `widgets/notifications.qml`) —
 across the strillix lane's nine `owner = "quickshell"` surfaces (bar, notifications,
 launcher, osd, lockscreen, greeter, wallpaper, agentWidgets, sessionGraph; see

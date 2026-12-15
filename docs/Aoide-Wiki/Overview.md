@@ -23,7 +23,7 @@ Strillix is also a specialized widget maker: it integrates and launches the inde
 - [[Feature-Set]] — what ships in the box (Melete + Mneme) and the exemplar features: messaging bridge, fleet management, scheduled-job widget
 - [[Terminal-Commander]] — the conductor-class agent-session widget: watch terminals running agents, jump to any by click or keybind
 - [[Session-Graph]] — the project/session DAG and its `aoide graph` CLI; rendered via bare `graph`/`--json` and the `aoide conductor` TUI
-- [[Gadget-Dock]] — `AoidePanel.qml`, a left-edge panel holding four core gadgets (Conductor, Terminals, Meters, Power) plus an opt-in Usage stele; opens on hot-edge hover or SUPER+G
+- [[Gadget-Dock]] — the rice's `dock.qml`, a left-edge panel holding four core gadgets (Conductor, Terminals, Meters, Power) plus an opt-in Usage stele; opens on hot-edge hover or SUPER+G
 - [[Controls]] — the day-to-day reference: `ad*` rebuild aliases, compositor keybinds, bar cell interactions, shell QoL aliases
 - [[Lexicon]] — the whole vocabulary in one place: the three Muses, the frozen/performed split, why each word family was chosen
 - [[Snowflake-Anatomy]] — the flake's structural layers (nucleus, dendrites, aggregations, overrides) and how the catalogue registers modules

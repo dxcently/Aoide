@@ -136,11 +136,15 @@ so its hook stream pipes into `aoide session hook`. `<agent>` is one of
     `[[hooks]]` blocks at EOF; never parse-rewritten, the file holds
     providers/credentials).
   - `$HOME` (and `KIMI_CODE_HOME` for kimi) are the only env vars read.
-- **Writes:** the same settings file, only when at least one event was added
-  (a fully-wired file stays byte-identical); parent dirs are created, a
+- **Writes:** the same settings file, only when at least one entry was added
+  (a fully-wired file stays byte-identical) — the hook entries and the
+  `SessionStart` onboarding pointer, a bare `printf` that points a fresh
+  session at `aoide guide`; and one symlink per repo skill (`.claude/skills/<name>`)
+  into the harness's skills directory, for a harness that has one (kimi has
+  none). Parent dirs are created, a
   missing file is created. Direct `std::fs::write` — **not** an atomic
-  temp-then-rename. With `--capture`: also creates `~/Aoide/state/` so the tee
-  target dir exists (the capture log itself, `~/Aoide/state/<agent>-hooks.jsonl`,
+  temp-then-rename. With `--capture`: also creates `$AOIDE_ROOT/state/` so the tee
+  target dir exists (the capture log itself, `$AOIDE_ROOT/state/<agent>-hooks.jsonl`,
   is written later by the installed `tee`, not by this command).
 - **Output:** changed → `"installed N hook(s) for <agent> → <path>"`, data
   `{agent, settings, added: [...], present: [...], capture, changed: true}`;
@@ -162,7 +166,7 @@ so its hook stream pipes into `aoide session hook`. `<agent>` is one of
     block carrying only `event`/`command`/`timeout = 5` (extra fields break
     kimi's config load).
   - `--capture` (either harness): `sh -c 'tee -a
-    "$HOME/Aoide/state/<agent>-hooks.jsonl" | aoide session hook --agent
+    "${AOIDE_ROOT:-$HOME/.aoide}/state/<agent>-hooks.jsonl" | aoide session hook --agent
     <agent>'`. Temporary debugging only; the `-hooks.jsonl` marker is a
     distinct idempotency key, so capture entries coexist with plain ones
     (installing without `--capture` replaces nothing) and are removed

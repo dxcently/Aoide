@@ -44,12 +44,13 @@ reads the socket path `shellbridge` owns).
 `strillix` keeps its own registry, a sibling of [[aoide-cli|`aoide`]]'s. Its
 golden-snapshot test in `crates/strillix/src/registry.rs` pins the
 command-path set, and `strx schema --json` is the live tree. `rice transpose`
-is a stub (exit 64).
+is a stub (exit 64). The table sums the groups it documents; `strx schema --json`
+lists every command.
 
 | Group | Leaves | Detail |
 |---|---|---|
-| `rice` | 18 | `lint`/`stage`/`compose`/`back`/`declare`/`transpose`(stub); the 3-command `draft` group; the 4-command `mode` group; the 5-command `history` snapshot group — [[Rice-and-Theme]] |
-| `wallpaper set` | 1 | wallpaper staging — [[Rice-and-Theme]] |
+| `rice` | 20 | `lint`/`list`/`refresh`/`stage`/`compose`/`back`/`declare`/`transpose`(stub); the 3-command `draft` group; the 4-command `mode` group; the 5-command `history` snapshot group — [[Rice-and-Theme]] |
+| `wallpaper set`/`sync` | 2 | wallpaper staging — [[Rice-and-Theme]] |
 | `theme` | 3 | `lint`/`resolve`/`emit`, the native design-token engine — [[theme]] |
 | `element seed` | 1 | renders a rice's committed `elements/*/element.json` into `run/elements/` — verbatim copy for `template:false`, theme-rendered for `template:true`, atomic per file — [[Rice-Anatomy]] |
 | `shellbridge` | 1 | the desktop state bridge daemon — [[Doors-and-Nodes]] |

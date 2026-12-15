@@ -4976,3 +4976,27 @@ crate's HTTP door and token store, crate count), concepts/Codebase.md (crate
 count), concepts/Lexicon.md (channel, token, level, the `net` door),
 concepts/orchestration/Agent-Interface.md (a link), Overview.md, SCHEMA.md
 (group-page count, manifest), ingest/index.md, ingest/log.md
+
+## [2026-12-15] change | the wiki is swept for statements the repository contradicts
+
+Every statement the repository contradicts is corrected in place: the two
+shellbridge sockets (core on `aoide/shellbridge.sock`, desktop on
+`strillix/bridge.sock`), the retired `AoidePanel.qml` and `Aoide*.qml` shell
+files, the retired walker, `rice declare` as a real gated command, the crate
+roster of sixteen by Cargo package name, the command counts in the goldens,
+the capture path of `hooks install --capture`, the conductor's ten panels, and
+the network MCP door as the channel-only door. The notes manifest and the index
+list every page under `concepts/` and `entities/` on disk and no page that is
+absent.
+
+Pages touched: SCHEMA.md, Overview.md, concepts/Codebase.md,
+concepts/Full-Architecture.md, concepts/Package-Layout.md,
+concepts/cli/CLI-Reference.md, concepts/cli/Content-and-Hooks.md,
+concepts/cli/Doors-and-Nodes.md, concepts/cli/Graph-and-Conduct.md,
+concepts/cli/Rice-and-Theme.md, concepts/desktop/Controls.md,
+concepts/desktop/Desktop-Architecture.md, concepts/desktop/Gadget-Dock.md,
+concepts/desktop/Widget-Bridge-Contract.md, concepts/desktop/Widget-Maker.md,
+concepts/orchestration/A2A-Door.md, concepts/orchestration/Agent-Interface.md,
+concepts/orchestration/Conductor-3D-DAG.md, entities/Quickshell.md,
+entities/aoide-cli.md, entities/shellbridge.md, entities/strillix.md,
+ingest/index.md, ingest/log.md

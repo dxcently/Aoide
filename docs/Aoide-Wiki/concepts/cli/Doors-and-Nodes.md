@@ -199,12 +199,12 @@ aoide daemon [--audit-log <path>] [--json]
   subscriptionModel: "default-deny-per-class", notificationDeniedByDefault,
   rebuildGate: {userGated, agentCanAdmit, lastProposal}, eventClasses}`
   (`pkgs/aoide/crates/server/src/daemon.rs`).
-- **Notes:** walking skeleton — the audit append and the gate are real code
-  paths; the event bus and subscription model are in-memory types, and the
-  full event loop is not implemented. The standalone `aoided` binary
-  (`pkgs/aoide/crates/cli/src/bin/aoided.rs`, takes `--audit-log <path>`, answers `--version`/`--help`, refuses any other argument,
-  prints the status JSON to stdout) is the same code path a systemd unit
-  launches. See [[Governance]].
+- **Notes:** a real command, run one-shot: the self-check the output
+  describes (the audit append and the gate are real code paths), not a stub.
+  The resident daemon is the standalone `aoided` binary
+  (`pkgs/aoide/crates/cli/src/bin/aoided.rs`, takes `--audit-log <path>`, answers `--version`/`--help`, refuses any other argument),
+  which binds its control socket and runs until stopped; a systemd unit
+  launches it. See [[Governance]].
 
 ### strx shellbridge
 
@@ -216,24 +216,20 @@ strx shellbridge [--run] [--json]
   `/run/user/1000`), `/stage/mode.json` (the menu's
   current mode — rice staging, so it stays under `/stage/`). Newline-delimited JSON commands on its socket
   (below).
-- **Writes:** seeds `state/stage/sessions.json` and `state/stage/hooks.json`
-  with their empty v0 registry shapes, atomic and only when absent or corrupt
-  (`seed_if_absent` — a populated roster survives a restart); binds
-  `$XDG_RUNTIME_DIR/aoide/shellbridge.sock` (a stale socket file is removed
-  first); maintains `state/stage/notifications.json` (notification ledger, v1,
-  capped at 20 cards, atomic read-modify-write serialised by a stage lock —
-  not by the accept loop, which is thread-per-connection);
-  appends audit records (door `daemon`) to the default audit log for every
-  dispatched command. All six of these are the CONDUCTING stage files
-  (`CONTRACTS.md §4`) — shellbridge writes them into `state/stage/` even
-  though the `shellbridge` command itself ships in `strillix`; rice staging
-  (`mode.json`, `theme.json`, `grimoire.json`, `wallpaper.json`) stays under
-  `/stage/`, untouched by this split.
+- **Writes:** binds `$XDG_RUNTIME_DIR/strillix/bridge.sock`, the desktop
+  socket; writes the desktop state `stage/terminals.json` and
+  `stage/desktop.json` under the rice runtime root; appends audit records for
+  its drops, refusals and verb outcomes to `$STRILLIX_ROOT/log`. It seeds no
+  stage file and serves no core verb: the conducting stage files
+  (`CONTRACTS.md §4`), the notification ledger and the core socket
+  `$XDG_RUNTIME_DIR/aoide/shellbridge.sock` are aoided's.
 - **Output:** blocks forever serving the socket (systemd unit is
   `Type=simple`); returns an error document only on bind failure
-  (`state: "error"`, data `{socket, stageDir, wrote}`). Socket commands
-  (the core verbs in `pkgs/aoide/crates/conduct/src/shellbridge.rs`, the desktop
-  verbs in `pkgs/aoide/crates/strillix/src/bridge/`): `focuswindow` /
+  (data `{process, state: "error", error, socket}`). Socket commands: the
+  desktop verbs are served here (`pkgs/aoide/crates/strillix/src/bridge/`), and
+  the core verbs are aoided's, on its own socket
+  (`pkgs/aoide/crates/conduct/src/shellbridge.rs`); both sets are listed with
+  their wire shapes: `focuswindow` /
   `focussession` (Hyprland jump via `crate::hypr`), `focusworkspace` /
   `focusmonitor` / `togglespecial` (a workspace by its `stage/desktop.json`
   `key`, a monitor by its `name`, a special workspace shown on the focused
@@ -362,8 +358,8 @@ aoide conductor [--json]
 ```
 
 - **Output:** `run_cli` dispatches the launch first (an audit record), then
-  hands the tty to a ratatui/crossterm loop over seven panels, keys
-  `1`–`7`/`Tab`/`BackTab` to switch. Full panel, key, and dispatch detail:
+  hands the tty to a ratatui/crossterm loop over ten panels, keys
+  `1`–`9` then `0`/`Tab`/`BackTab` to switch. Full panel, key, and dispatch detail:
   [[Conductor-TUI]].
 - **Notes:** not gated. Distinct from `aoide conduct`, which wraps one
   process into the conductor channel rather than raising this UI.
@@ -501,7 +497,7 @@ aoide node add <name> <url|poll> [--no-verify]
   `verified: false` either way). `poll` is the third member of the address
   grammar and names the ABSENCE of an inbound transport: it is legal here, it
   skips the fetch for the same reason `--no-verify` does, and every mail path
-  then HOLDS entries toward that node and never dials it ([[HTTPS-Mesh-API]]
+  then HOLDS entries toward that node and never dials it (`docs/architecture/HTTPS-MESH-API.md`
   "Transports and relays", `Node::never_dialled`). `--via ssh://[user@]host[:port]` records an
   ssh-transport marker: every later call dials through a lazily opened ssh
   forward instead of `url` directly ([[Node-Transport]]). Name must match
@@ -987,7 +983,7 @@ aoide mesh charter show [<mesh>]
 ```
 
 The operator's side of a charter mesh — one operator key signs a machine list
-([[HTTPS-Mesh-API]] "Charters"). `show` with no charter in force exits 1 (a world state, with `mesh charter accept` as its fix). `mail poll` exits 1 when any polled node refused the poll, with each node's outcome listed; `mail send --hold` to `self/…` exits 2, since a local filing has nothing to hold. `init` roots a mesh on the operator's machine
+(`docs/architecture/HTTPS-MESH-API.md` "Charters"). `show` with no charter in force exits 1 (a world state, with `mesh charter accept` as its fix). `mail poll` exits 1 when any polled node refused the poll, with each node's outcome listed; `mail send --hold` to `self/…` exits 2, since a local filing has nothing to hold. `init` roots a mesh on the operator's machine
 (mints `state/operator/<mesh>.key`, 0600, never printed, never in the nix
 store) and writes an empty source at `$AOIDE_ROOT/charters/<mesh>.toml`;
 `sign` validates the source, writes the next version into it, signs those exact
@@ -1021,7 +1017,7 @@ aoide mesh join <mesh> (--operator ed25519:<hex> | <host>[:port]) [--replace] [-
 ```
 
 **The trust-entry step** — the one thing every machine but the operator's own
-does to enter a charter mesh ([[HTTPS-Mesh-API]] "Charters", step 4).
+does to enter a charter mesh (`docs/architecture/HTTPS-MESH-API.md` "Charters", step 4).
 
 - **`--operator <key>`** records the operator line in state
   (`state/mesh/<mesh>/trust.json`) and nothing else: **never `config.toml`**,

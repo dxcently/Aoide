@@ -32,14 +32,14 @@ marked on one of three rungs:
   option contract, the theme plumbing, the CLI trunk + MCP façade, the daemon
   and bridge skeletons, the paint dendrites, rice replay, the launcher, the
   gadget dock.
-- **Stubbed** — the mutating CLI commands (`rice declare/transpose`,
+- **Stubbed** — the mutating CLI commands (`rice transpose`,
   `content *`, `make`, `update`) parse, audit, and exit 64 with a
   structured not-implemented payload; only the live action is deferred.
   (`rice lint`/`rice stage`/`rice compose`/the `rice draft` group are real —
   see [[Self-Ricing]]. There is no `rice gen`: cut outright, not stubbed —
   see [[aoide-cli]].)
-- **Future** — v1 theme tiers, `rice declare`/`rice transpose` (still
-  stubs), the network-exposed Aoide connector.
+- **Future** — v1 theme tiers, `rice transpose` (still
+  a stub), the network-exposed Aoide connector.
 
 The repo tracks a git remote (`origin`). File-level detail lives in
 [[Codebase]]; this page stays at the map altitude.
@@ -97,7 +97,7 @@ desktop, not through `aoided`'s CLI trunk).
        ▼                       ▼                         ▼
   RICE ENGINE            CONTENT PIPELINE (stub)   NIX EVAL + REBUILD
   [[Self-Ricing]]        [[Content-Pipeline]]      [[Snowflake-Anatomy]]
-   theme·rice/        discover→…→query          walker: modules/ +
+   theme·rice/        discover→…→query          catalogue: modules/default.nix +
    (lint/stage real)           │                    rices/
        │                       ▼                         │
        ▼                  index (points in           resolves
@@ -140,7 +140,7 @@ the implemented/stubbed ladder.
 | [[Content-Pipeline]] | folders + manifests; Mneme API                 | in-place index; quarantine on lint fail             | stubbed (all commands exit 64)                |
 | [[theme]]         | `strillix.theme` (palette + component tiers)   | `/stage/theme.json`; baked dendrites + Stylix   | implemented (v0)                           |
 | [[shellbridge]]      | unix-socket commands; Hyprland IPC             | atomic JSON in `state/stage/` (conducting) + `/stage/` (rice); `hyprctl` dispatch    | implemented (accept loop live: `focuswindow`) |
-| [[Quickshell]]       | `state/stage/*.json` (sessions/hooks/graph/notifications) + `/stage/*.json` (theme/mode)  | widget socket commands; rendered surfaces            | implemented (9 real surfaces)              |
+| [[Quickshell]]       | `state/stage/*.json` (sessions/hooks/graph/notifications) + `/stage/*.json` (theme/mode)  | widget socket commands; rendered surfaces            | implemented (5 live surfaces)              |
 | [[Hyprland]]         | baked config + `hyprctl eval`                  | IPC event/state socket                              | implemented                                |
 | [[Stylix]]           | base16 synthesized from the v0 palette         | themed config for every nix app                     | implemented (stands down on owned surfaces) |
 
@@ -180,18 +180,18 @@ The baked side is carried by three paint dendrites, all real:
   `$STRILLIX_ROOT/run/qml/` (default `~/.strillix/run/qml/`) via home-manager
   activation (source stays
   `pkgs/strillix-shell/qml/`; no `qml/` at the repo root);
-  `ThemeState.qml` watches the stage file for the live fan-out. Eight of
-  the nine carry a live QML body: `AoideBar.qml` is the bar (its own popouts
-  also carry the calendar and now-playing gadgets); `AoideLauncher.qml` is
-  the keyboard-driven launcher (`SUPER+SPACE`); `AoideNotifications.qml` is
+  `ThemeState.qml` watches the stage file for the live fan-out. Five of
+  the nine carry a live QML body: the bar is the rice's `widgets/bar.qml` (its own popouts
+  also carry the calendar and now-playing gadgets); the launcher is
+  the rice's keyboard-driven `widgets/launcher.qml` (`SUPER+SPACE`); notifications are
   the notification daemon — stack + D-Bus server, per-card body resolved
   through `WidgetSlot` to the rice's `widgets/notifications.qml` (actions/inline-reply
-  spike still pending); agentWidgets is the [[Gadget-Dock]] — `AoidePanel.qml`
+  spike still pending); agentWidgets is the [[Gadget-Dock]] — the rice's `widgets/dock.qml`
   holding four core gadgets (Conductor, Terminals, Meters, Power) plus an
   opt-in Usage stele, a left-edge panel that peeks its fore-edge and opens
   fully on hot-edge hover or
-  `SUPER+G`, all theme-themed; osd, lockscreen, greeter, and wallpaper
-  round out the set. `sessionGraph` remains declared but has no QML body —
+  `SUPER+G`, all theme-themed; wallpaper completes the five; osd, lockscreen
+  and greeter have a body only when a rice ships one. `sessionGraph` remains declared but has no QML body —
   the DAG is rendered via bare `aoide graph`/`aoide conductor`, not a desktop
   overlay ([[Session-Graph]]).
 - **compositor** — [[Hyprland]]; the system layer holds session/portal wiring,
@@ -209,8 +209,8 @@ are real flake checks.
 
 The self-ricing lifecycle overlays the map above: it produces theme, stages
 through the live fan-out, drafts let it iterate without committing, and only
-`declare` commits through the gate. See [[Self-Ricing]]. Today `declare` and
-`transpose` are exit-64 stubs; `rice lint` (native `theme::lint`), `rice
+`declare` commits through the gate. See [[Self-Ricing]]. Today `transpose`
+is an exit-64 stub, and `declare` is real and gated; `rice lint` (native `theme::lint`), `rice
 stage`, `rice compose`, and the `rice draft`/`rice mode` groups are real.
 There is no `rice gen` — cut outright, not stubbed. `rice stage` refuses
 with `declarative-mode-locked` while `rice mode declarative` is locked (the
@@ -265,7 +265,7 @@ Replay = same rice, new venue (one line in `hosts/<host>/default.nix`);
 transpose = new key, same venue. The `rice-shape` check asserts the rices's
 shape: no stray `.nix` outside a rice's `rice.nix`/`_widgets/`, no `../`
 path literal in a rice's `.nix` text, and every rice carrying both `rice.nix`
-and `theme.json`; rice shape v0 is `CONTRACTS.md §5`. Full
+and `theme.json`; rice shape v3 is `CONTRACTS.md §5`. Full
 replay treatment: [[Rice-Vocabulary#Replay — any rice, any host]].
 
 Changes outside `rice/` land only on a lane the User ordered, its scope named;
@@ -297,7 +297,7 @@ API; the vault declares exports, Aoide admits through the same gate.
 Everything an agent can do is one command schema with three front doors that
 cannot drift, funnelled through a single policy/audit surface — one
 implementation with three façades, the [[Plugin-Architecture#Spatial and
-temporal composability|same thesis]] as the walker and the widget slots. See
+temporal composability|same thesis]] as the catalogue and the widget slots. See
 [[Agent-Interface]], [[A2A-Door]], and [[Governance]].
 
 ```
@@ -335,8 +335,8 @@ conducting orchestration is `aoide`'s identity, painting is `strillix`'s:
   `allow-remote-origin`/`migrate`/`pending`/`approve`/`dismiss`/`watch` — the
   socket-only credential broker under its own uid, [[Secrets-Broker]]),
   `usage`, `hooks install`, `soundcheck`, `config`/`config set` (the portable
-  runtime config file, `$AOIDE_ROOT/config.toml`), the `inbox` group (`list`/
-  `read`/`clear`, the durable per-host message store), the graph/session/
+  runtime config file, `$AOIDE_ROOT/config.toml`), the `mail` group (`mail`,
+  `mail read`/`show`/`mark`/`rm`/`send`, the durable per-host message store), the graph/session/
   project surface (the [[Session-Graph]] DAG viewer + management layer over
   projects and sessions — bare `graph`/`graph link` the read/analysis lens,
   `project add/remove/list`, the `session` family
@@ -448,15 +448,14 @@ for the layer anatomy, [[Codebase]] for file-level detail):
 │                    vm-lock-greeter.nix (graphical greeter + lock check) ·
 │                    portability.nix (static-artifact check) · distrobox.md (manual)
 ├── modules/         the snowflake — the catalogue names what is selectable
-│   ├── nucleus/     options.nix (THE paint contract) · aoided · secrets · melete-adapter
-│   │                · packages.nix (aoide + git on PATH) · nix.nix (flakes on)
+│   ├── nucleus/     options.nix (THE paint contract) · assertions.nix
 │   ├── dendrites/   the opt-in lanes, one catalogue entry each (bash, nh, git, kitty,
 │   │                neovim, starship, mcfly, btop, yazi, fastfetch, devtools, cli,
 │   │                fonts, hyprland, obsidian, melete, mneme, firefox, screenshot,
 │   │                vision, audio, claude-code, clipboard, dunst, kimi-code,
 │   │                networkmanager, pi-coding-agent — plus the paint lanes
 │   │                quickshell · compositor · stylix · greeter · strillix) ← additive
-│   ├── aggregations/  named groups a host takes in one line (base · desktop · agents · strillix)
+│   ├── aggregations/  named groups a host takes in one line (nucleus · desktop · agents · strillix)
 │   └── overrides/   capability-scoped fixes (no records yet)
 ├── hosts/           one record per machine (yomi-strix is the real one; `_`-prefixed
 │                    dirs are the templates to copy) — flags, aggregations, the

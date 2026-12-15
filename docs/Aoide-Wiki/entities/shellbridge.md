@@ -12,7 +12,7 @@ The bridge between the daemon/agents and the live desktop. It speaks two
 directions: atomic JSON state files out (read by Quickshell), and
 unix-socket commands in (sent by agents or the CLI). It consumes the
 Hyprland IPC socket directly. No MCP in QML, ever: all agent-to-shell
-communication routes through shellbridge's socket; Quickshell only reads
+communication routes through shellbridge's sockets; Quickshell only reads
 state files and issues socket commands.
 
 A widget click in Quickshell issues a socket command to shellbridge, which
@@ -23,28 +23,60 @@ the bar a live reflection of the agent's execution phase.
 
 ## Implementation
 
-shellbridge runs as the `shellbridge` systemd user service via `strillix
-shellbridge --run` (the `strillix` binary's sub-command; `modules/dendrites/strillix/
-shellbridge.nix`'s `ExecStart`), not the core `aoide` binary. Its socket
-path is a hard contract, never computed independently:
-`$XDG_RUNTIME_DIR/aoide/shellbridge.sock` (the unit's `RuntimeDirectory=aoide`
-creates the directory). It publishes two atomically-written stage files
-besides `theme.json` (which stays under `/stage/`, rice staging):
+Two sockets, one routing table. `ShellBridge.qml` sends each `cmd` to one
+socket through one table; a `cmd` with no entry is dropped and warned once.
+Both sockets run the same loop (`aoide_protocol::shellbridge`): a `Socket`
+names its verb table, the audit log its drops land in, and an optional `front`
+hook.
+
+```
+ShellBridge.qml  (one table: cmd -> socket)
+  |
+  +-- core cmds ----> $XDG_RUNTIME_DIR/aoide/shellbridge.sock   served by aoided
+  |                   sessionaction, projectaction, sessiontrace,
+  |                   rechecksessions, refreshusage, notificationspush,
+  |                   notificationsverdict, notificationsdismiss
+  |
+  +-- desktop cmds -> $XDG_RUNTIME_DIR/strillix/bridge.sock     served by
+                      `strillix shellbridge --run`
+                      focuswindow, focussession, focusworkspace, focusmonitor,
+                      togglespecial, desktoprefresh, power, component,
+                      ricemode, ricemenu, ricedraft, ricedeclare,
+                      workspaceaction
+```
+
+**The core socket** is aoided's (`aoide-conduct`'s `shellbridge` module).
+Its path is a hard contract, never computed independently:
+`$XDG_RUNTIME_DIR/aoide/shellbridge.sock`, under the directory aoided owns.
+Approvals and notifications are core's, so they reach this socket and work
+with the desktop process down. Its drops, refusals and outcomes land in
+`$AOIDE_ROOT/log`. aoided seeds two atomically-written stage files when they
+are absent or corrupt (a populated roster survives a restart):
 `state/stage/sessions.json` (the agent session
 roster — `{ sessionId, agent, windowAddress, cwd, state, startedAt }`,
 backing the [[Terminal-Commander]] session-jump) and `state/stage/hooks.json`
 (live Claude Code hook phases — `{ sessionId, phase, updatedAt }`) — both
-CONDUCTING state (`CONTRACTS.md §4`), written into the conducting tree even
-though the `shellbridge` command itself ships in `strillix`. The
-atomic writer (write-temp-then-rename) seeds both files with their v0
-shapes and keeps them current as sessions come and go.
+CONDUCTING state (`CONTRACTS.md §4`), under the conducting tree. The writes
+are write-temp-then-rename, and the files keep their v0 shapes as sessions come
+and go.
 
-The socket accept loop binds the contract socket and accepts newline-JSON
+**The desktop socket** is served by the `shellbridge` systemd user service via
+`strillix shellbridge --run` (the `strillix` binary's sub-command;
+`modules/dendrites/strillix/shellbridge.nix`'s `ExecStart`), not the core
+`aoide` binary. It binds `$XDG_RUNTIME_DIR/strillix/bridge.sock` (the unit's
+`RuntimeDirectory=strillix` creates the directory), serves the desktop verbs
+only, and runs no core arm, no stage seeding. Its drops, refusals and outcomes
+land in `$STRILLIX_ROOT/log`. It writes desktop state under the rice runtime
+root's `stage/`: `terminals.json` (the terminal list) and the `desktop.json`
+the workspace and monitor jumps resolve against.
+Strillix writes core state only through core's door, `aoide <verb> --json`.
+
+Each socket's accept loop takes newline-JSON
 commands, reading the connector's kernel-truth uid/pid (`SO_PEERCRED`,
 `aoide_protocol::peercred::peer_cred`) on every accept and refusing a cross-uid
 connection outright — fail-closed like the secrets broker's admin gate; a
 cross-uid floor, not a same-uid guarantee (identity lane P-ID3,
-[[Session-Graph]]'s accounting). A `{cmd:"focuswindow", address}` line calls `focus_window`
+[[Session-Graph]]'s accounting). On the desktop socket, a `{cmd:"focuswindow", address}` line calls `focus_window`
 (`hl.dsp.focus` on that address directly), and `{cmd:"focussession",
 sessionId}` calls `focus_session` — resolving the session to its window
 first, the SAME library function (`aoide-conduct::graph::window`) the
@@ -61,17 +93,19 @@ workspace, by the key or name `stage/desktop.json` gives it, and
 set stays narrow (jump only; prune remains an open thread, see below).
 
 **The read-only trace query** (`{cmd:"sessiontrace", sessionId, lines, clip,
-turn, subagent}`) is one of the socket's two READs (the RICE menu's `ricemenu`, below, is
+turn, subagent}`) is a core verb, served on aoided's socket, and one of the two
+READs (the RICE menu's `ricemenu`, below, on the desktop socket, is
 the other): it re-execs the existing CLI —
 `aoide session trace <id> --tail N --clip line|detail --json [--turn <turn>]
 [--subagent <call>]`,
-[[Eidolon-Trace]] — and replies with one JSON line of STEPS (one object per
+`docs/architecture/EIDOLON-TRACE.md` — and replies with one JSON line of STEPS (one object per
 emitted content block: thinking · say · tool · result · settled · user · other),
 the window's TURNS and one turn's SPAN tree (the newest, or the one `turn`
 names), or with the CLI's own taught refusal verbatim (`no-trace`,
 `no-trace-capability`, `no-presence`, `no-turn`, `no-subagent`, `unknown-agent`,
 `remote-target`, `not-found`, `ambiguous`, plus this door's
-`no-answer`/`bad-request`). It writes nothing, resolves nothing itself, and is
+`no-answer`/`bad-request`; only the core socket answers a malformed line with
+`bad-request`, the desktop socket drops it). It writes nothing, resolves nothing itself, and is
 bounded by the door rather than by the caller: `lines` is defaulted to 12 and
 clamped to 40 from above, and a nonsense `lines`, an unknown `clip` or a `turn` or
 `subagent` that is not a plain id string (empty, flag-shaped, or holding whitespace) is
@@ -86,14 +120,14 @@ flight, stopped the moment nothing is looked at — a snapshot while viewed, nev
 a token stream). Refusals are audited; a successful poll is not.
 
 **The RICE menu** is four verbs over the runtime rices and the rice's
-saved rice drafts, served by strillix's bridge (`src/bridge/rice.rs`), all re-execs of
+saved rice drafts, served by the desktop socket (strillix's `src/bridge/rice.rs`), all re-execs of
 the sibling `strillix` (`rice` lives there) and
 none holding a rice rule of its own — the CLI owns the name regexes, the
 minting and every refusal, and conduct never depends on the rice crate. Any
 click on the bar's RICE cell opens the one menu; nothing switches until a row
 is chosen.
 
-`{cmd:"ricemenu"}` is the socket's other READ. It runs `strx rice list --json`
+`{cmd:"ricemenu"}` is the desktop socket's READ. It runs `strx rice list --json`
 and passes its `data` through (`mode`, `rice`, `draft`, `stagingRice`,
 `declared`, `rices`, `nextRebuild`; a row's `pending` is its dress differing
 from the build's copy or the build shipping none, `nixChanged` is `rice.nix`
@@ -198,7 +232,7 @@ minimal PATH breaks silently. Without it, `component` fails as
 `component-failed`, `power`'s `lock` and `logout` as `power-failed`, and a
 `workspaceaction` with no `workspace` answers `no-compositor`.
 
-Reads and jumps go through the socket; the write door for session state
+Reads and jumps go through the sockets; the write door for session state
 remains the CLI. The `aoide session` command family upserts those same
 stage files atomically (each mutation re-stages `graph.json`, so the read
 path lights up immediately). `session start --id <id> [--agent --cwd
@@ -276,8 +310,8 @@ degrades to a logged no-op with no `HYPRLAND_INSTANCE_SIGNATURE`
 
 A terminal killed uncatchably (SIGKILL, SUPER+Q) cannot run its own `session
 end`. The **liveness reaper** (`aoide session reap`, on a systemd user
-timer every ~12s after an initial 15s delay) sweeps the roster shellbridge
-publishes and marks such a session dead when its window is gone (per Hyprland's
+timer every ~12s after an initial 15s delay) sweeps the roster in `sessions.json`
+and marks such a session dead when its window is gone (per Hyprland's
 `j/clients` request) OR its pid's `/proc` entry is gone — never both required, never
 a false reap of a live, signal-less session. See [[Session-Graph]] ("Liveness
 reaping") for the predicate.

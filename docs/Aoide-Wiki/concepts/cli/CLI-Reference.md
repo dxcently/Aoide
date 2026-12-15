@@ -97,7 +97,7 @@ start at [[aoide-cli]] and the group pages linked below.
   and the HTTP door with a level each. State: `<state dir>/channels.db`; the HTTP
   door's tokens in `<state dir>/mcp-tokens.json`. The design is [[Channels]].
 - [[Conductor-TUI|Conductor-TUI]] — the `aoide conductor` interactive
-  terminal frontend: seven panels, keys, what each dispatches. State:
+  terminal frontend: ten panels, keys, what each dispatches. State:
   `state/stage/{projects,sessions,hooks}.json`, `/stage/theme.json`,
   the audit log.
 - [[Content-and-Hooks|Content-and-Hooks]] — the content

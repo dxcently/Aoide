@@ -12,8 +12,7 @@ tags: [aoide, cli, agent, mcp, rust]
 session graph, A2A, node federation, the daemon, usage, and hooks. It is the
 CLI trunk of [[Agent-Interface]]. The crate ships two binaries, `aoide` (CLI)
 and `aoided` (daemon), from a pi-style workspace of single-charter crates
-(`protocol`, `storage`, `client`, `conduct`, `server`, `conductor`, `upkeep`,
-`cli` — [[Package-Layout]]). Every command emits structured `--json` and
+([[Package-Layout]] lists all sixteen). Every command emits structured `--json` and
 carries a meaningful exit code. The CLI, the MCP façade, and the
 [[A2A-Door]] share the same handlers, so the three doors cannot drift.
 
@@ -45,7 +44,7 @@ entries through its own `commands::register(&mut Registry)` function;
 `aoide_secrets::commands::register` is newest, contributing the
 [[Secrets-Broker]] group (`serve`/`exec`/`add`/`rm`/`grant`/`revoke`/
 `enroll`/`put`/`set-totp`/`automate`/`expose`/`allow-remote-origin`/`migrate`/`pending`/`approve`/
-`dismiss`/`watch`). P-A5 of the binary-split workstream moved the painted
+`dismiss`/`watch`/`status`). P-A5 of the binary-split workstream moved the painted
 groups into `crates/strillix/src/commands/mod.rs::all()`.
 
 `dispatch()` looks up one process-wide `Registry` (built once via
@@ -81,19 +80,19 @@ the groups it documents.
 | `make` ([[Widget-Maker]] entry) | 1 | stub |
 | `onboard` | 1 | real — the clone-onboarding lane: registers the clone and wires harness hooks; the desktop half is `strx onboard`'s ([[Clone-and-Run]]) |
 | `update` | 1 | stub, gated |
-| `mcp serve`, `daemon` | 2 | real |
+| `mcp serve`/`mcp token add\|list\|remove`/`mcp person set`, `daemon` | 6 | real |
 | `graph`, `graph link` | 2 | real — the read/analysis lens the `graph` prefix kept |
-| `project add/remove/list` | 3 | real |
+| `project add/edit/lead/list/remove` | 5 | real |
 | `workspace set/clear/list/root` | 4 | real — the compositor workspace ↔ project binding: a workspace carries its project, and a launcher reads its folder |
-| `session start/phase/end/hook/grant/permit/pending list/approve/deny/prune/reap` | 11 | real — `start`/`phase`/`end`/`hook` are `internal` (hook plumbing, hidden from `aoide guide`) |
+| `session start/phase/end/hook/grant/permit/pending list/approve/deny/prune/reap` | see `aoide schema --json` | real — `start`/`phase`/`end`/`hook` are `internal` (hook plumbing, hidden from `aoide guide`) |
 | `session` (bare — the roster; `--hosts` groups by host) | 1 | real — the retired `who`'s pipeline: every registered node probed live, the cache the fallback |
 | `send`, `spawn`, `resurrect` | 3 | real |
 | `conduct` | 1 | real |
 | `adapter melete` | 1 | real |
 | `conductor` | 1 | real |
 | `a2a serve` | 1 | real |
-| `node add/remove/pull/status` | 4 | real (same-network federation — `CONTRACTS.md` §7) |
-| `secrets serve/exec/add/rm/grant/revoke/enroll/put/set-totp/automate/expose/allow-remote-origin/migrate/pending/approve/dismiss/watch` | 17 | real ([[Secrets-Broker]] — TOTP-gated resolves, socket-only, own uid) |
+| `node add/address/advertise/allow/discover/hub/list/pull/remove/spawn/status` | 11 | real (same-network federation — `CONTRACTS.md` §7) |
+| `secrets serve/exec/add/rm/grant/revoke/enroll/put/set-totp/automate/expose/allow-remote-origin/migrate/pending/approve/dismiss/watch/status` | 18 | real ([[Secrets-Broker]] — TOTP-gated resolves, socket-only, own uid) |
 | `usage` | 1 | real |
 | `hooks install` | 1 | real |
 | `soundcheck` | 1 | real — report-only mechanical-integrity sweep of the working tree; writes nothing |
@@ -125,7 +124,7 @@ text-level `[[hooks]]` append into `${KIMI_CODE_HOME:-~/.kimi-code}/
 config.toml`, never a parse-rewrite since that file also holds providers/
 credentials). It is idempotent and reports exactly which events were added
 versus already present. `--capture` installs a parallel set of entries that
-tee raw payloads to `~/Aoide/state/<agent>-hooks.jsonl` for debugging, under
+tee raw payloads to `$AOIDE_ROOT/state/<agent>-hooks.jsonl` for debugging, under
 a distinct idempotency key so capture entries coexist with the plain ones
 (removed manually). See [[Agent-Hooking]].
 

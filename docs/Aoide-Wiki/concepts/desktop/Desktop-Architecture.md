@@ -10,7 +10,7 @@ source: "[[references/AOIDE-HANDOFF]]"
 
 ## Compositor
 
-[[Hyprland]] is the compositor and the **only multiplexer**. There is no PTY layer — terminal sessions are windows, not nested multiplexers.
+[[Hyprland]] is the compositor and the **only multiplexer**. Terminal sessions are windows, not nested multiplexers; conducted sessions carry a narrow PTY (`aoide conduct`) for `send`, which is not a terminal multiplexer.
 
 ## Shell: Quickshell
 
@@ -21,13 +21,13 @@ source: "[[references/AOIDE-HANDOFF]]"
 | Bar | Workspaces, agent sessions, connection state |
 | Notifications | Notification popup + dock ledger, drawn from dunst's history — dunst owns the `org.freedesktop.Notifications` bus name and draws nothing itself |
 | Agent widgets | Per-session status and controls |
-| Launcher | Keyboard-driven app launcher (`AoideLauncher.qml`): enumerates apps via Quickshell `DesktopEntries`, fuzzy-filters, launches via `DesktopEntry.execute()`; triggered by `SUPER+SPACE` as an in-process Hyprland global shortcut |
+| Launcher | Keyboard-driven app launcher (`rices/sonata/widgets/launcher.qml`): enumerates apps via Quickshell `DesktopEntries`, fuzzy-filters, launches via `DesktopEntry.execute()`; triggered by `SUPER+SPACE` as an in-process Hyprland global shortcut |
 | OSD | On-screen display |
 | Lockscreen | User-facing lock |
 | Greeter | Login greeter |
 | Wallpaper layer | Managed wallpaper display |
 
-No mako or swaync for popups — dunst holds the notification-delivery role (the `aoide.dunst` dendrite), and the notifications surface lives on as a dock notification center polling `dunstctl history`; launcher/wallpaper/lockscreen remain Quickshell's. Styling comes exclusively from theme; structural patterns draw from unixporn canon (quickshell/ags bars, swaync-style centers, anyrun launchers) but are never copied directly.
+No mako or swaync for popups — dunst holds the notification-delivery role (the `dunst` dendrite), and the notifications surface lives on as a dock notification center polling `dunstctl history`; launcher/wallpaper/lockscreen remain Quickshell's. Styling comes exclusively from theme; structural patterns draw from unixporn canon (quickshell/ags bars, swaync-style centers, anyrun launchers) but are never copied directly.
 
 ## Bridge: shellbridge
 

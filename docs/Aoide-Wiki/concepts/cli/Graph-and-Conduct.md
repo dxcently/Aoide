@@ -27,7 +27,7 @@ adds `session grant undying on|off` (the mark, renamed from its prototype
 name "carry"), the `session grant` picker (bare `session grant undying`),
 and a project manifest (`.aoide/project.json`) that `resurrect` reads bare —
 see `session grant`, bare `session`, and `resurrect` below. Handlers live in
-`pkgs/aoide/crates/conduct/src/graph/{commands,session_store,send,pending,spawn,resurrect,undying,session_pick,permit,window,conduct,doc,model,common}.rs`
+`pkgs/aoide/crates/conduct/src/graph/{session_store,send,pending,spawn,resurrect,undying,permit,window,conduct,doc,model,common}.rs`
 and `pkgs/aoide/crates/conduct/src/reap.rs`; registrations in
 `pkgs/aoide/crates/conduct/src/commands/graph.rs` (the registered `path:`
 renamed in place — handler names and file layout are unchanged). The `mail`

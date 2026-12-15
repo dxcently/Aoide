@@ -257,7 +257,7 @@ strx rice mode status [--json]
 - **Output:** `"rice mode: <staging|declarative|draft>"`; data `{mode, rice,
   draft, since}`. An absent or corrupt marker reports the `declarative`
   default (`rice`/`draft`/`since` null) — never an error.
-- **Notes:** read-only. Marker shape (`pkgs/aoide/crates/storage/src/mode.rs`):
+- **Notes:** read-only. Marker shape (`pkgs/aoide/crates/strillix-rice/src/mode.rs`):
   `{mode, rice?, draft?, stagingRice?, since}`; `draft` is non-null iff
   `mode == "draft"`. `stagingRice` is the durable "what was I staging" memory
   a bare `rice mode stage` falls back to.

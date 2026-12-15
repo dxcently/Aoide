@@ -39,9 +39,10 @@ per output (a `Variants` delegate over `Quickshell.screens`, so each re-homes
 itself after an output blip): **`StrillixWallpaper`** (the background layer,
 `WlrLayer.Background`) and the **bar** (`WlrLayer.Top`, exclusive height), whose content is a per-rice
 widget loaded through `WidgetSlot` (`slot: "bar"`) rather than a lane
-component — the rice owns its own footprint. **`AoidePanel`** (the
-[[Gadget-Dock]]) owns its PanelWindow, layer, and toggle shortcut
-internally. Four more surfaces are **`SurfaceSlot`**-rooted overlays —
+component — the rice owns its own footprint. The dock
+([[Gadget-Dock]]) is a `SurfaceSlot` body (`rices/sonata/widgets/dock.qml`)
+that owns its PanelWindow and layer; `shell.qml` registers its
+`strillix:dock` toggle shortcut. Four more surfaces are **`SurfaceSlot`**-rooted overlays —
 `powermenu`, `launcher`, `notifications` (the notification popup) and `switcher`
 (the window switcher) — each resolving a rice widget through the same
 baseline-fallback chain `WidgetSlot` uses (rice override → sonata, the
@@ -151,18 +152,19 @@ frame label.
 ## The registry — nine declared, five with a live body
 
 The strillix lane declares nine `owner = "quickshell"` surfaces
-(`modules/dendrites/strillix/runtime.nix`: bar, notifications, launcher, osd,
-lockscreen, greeter, wallpaper, agentWidgets, sessionGraph). Five have a
+(declared across `modules/dendrites/strillix/{bar,launcher,lock,notifications,runtime}.nix`,
+`modules/dendrites/greeter.nix` and the wallpaper provider: bar, notifications,
+launcher, osd, lockscreen, greeter, wallpaper, agentWidgets, sessionGraph). Five have a
 live QML body today: **bar** (rice `bar.qml` via `WidgetSlot`),
 **notifications** (dunst as daemon, the `notifications`/`notifications-center` popup and
 ledger as the drawn surface), **launcher** (rice
 `launcher.qml` via `SurfaceSlot`, below), **wallpaper** (`StrillixWallpaper.qml`),
-and **agentWidgets** (the [[Gadget-Dock]], `AoidePanel.qml`: a left-edge
+and **agentWidgets** (the [[Gadget-Dock]], `rices/sonata/widgets/dock.qml`: a left-edge
 panel holding four core self-framed gadgets — Conductor, Terminals, Meters,
 Power — plus an opt-in claude.ai Usage stele; its fore-edge peeks past the
 screen edge at rest, further when a session is `awaiting` and
 unacknowledged, and slides fully in on a 6 px hot-edge hover or on `SUPER+G`,
-an in-process Hyprland global shortcut the panel itself registers
+an in-process Hyprland global shortcut `shell.qml` registers
 (`strillix:dock`), not a CLI command).
 
 The rest are registry-only or painted only by a rice that ships the face:
