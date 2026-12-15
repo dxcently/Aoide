@@ -21,7 +21,7 @@ Aoide-Wiki/
     desktop/         ← the Quickshell/Hyprland desktop surfaces
     rice/            ← the performed half — rice anatomy, vocabulary, self-ricing, ricing protocol
     governance/      ← the rebuild gate, clone-and-run, wiki protocol
-    cli/             ← the dev-facing CLI reference: signature/reads/writes/output per command, hub + eight group pages
+    cli/             ← the dev-facing CLI reference: signature/reads/writes/output per command, hub + eleven group pages
     (root)           ← cross-cutting: Codebase, Full-Architecture, Snowflake-Anatomy, Lexicon, Package-Layout, Plugin-Architecture
   entities/        ← named things (components, tools, hosts)
   ingest/
@@ -78,6 +78,7 @@ concepts/Lexicon.md
 concepts/Package-Layout.md
 concepts/Plugin-Architecture.md
 concepts/Snowflake-Anatomy.md
+concepts/cli/Channel-Commands.md
 concepts/cli/CLI-Reference.md
 concepts/cli/Conductor-TUI.md
 concepts/cli/Content-and-Hooks.md
@@ -101,6 +102,7 @@ concepts/governance/Wiki-Protocol.md
 concepts/orchestration/A2A-Door.md
 concepts/orchestration/Agent-Hooking.md
 concepts/orchestration/Agent-Interface.md
+concepts/orchestration/Channels.md
 concepts/orchestration/Conductor-3D-DAG.md
 concepts/orchestration/Conductor-Channel.md
 concepts/orchestration/Content-Pipeline.md

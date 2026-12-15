@@ -134,7 +134,8 @@ only the `channel` tools. An agent's token acts at the lowest of its grant
 clearance (set by `mcp person set`). A person's own token acts at the clearance,
 since the ceiling bounds agents only. A command above that level is refused
 before it runs.
-Its callers never approve a gated send.
+Its callers never approve a gated send. Channels, levels, limits and the page
+are on [[Channels]].
 
 ## Agent-first ergonomics
 
@@ -177,4 +178,5 @@ back to process-signal states.
 - [[Agent-Hooking]]
 - [[Codebase]]
 - [[A2A-Door]]
+- [[Channels]]
 - [[Package-Layout]]

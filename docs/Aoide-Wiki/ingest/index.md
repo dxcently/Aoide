@@ -41,6 +41,8 @@ updated: 2026-09-27
 - [[Package-Layout]] — the landed pi-style single-charter crate split of `pkgs/aoide`, the per-crate charters, and the two-binary split (`aoide`/`aoided` vs `strillix`)
 - [[Agent-Hooking]] — how any harness registers on the conductor: hook payloads through the `AgentProfile` seam, the `session` commands, the conduct wrapper
 - [[Conductor-TUI]] — the `aoide conductor` interactive terminal frontend: seven panels, keys, what each dispatches
+- [[Channels]] — the channel server: the store's primitives, the three token levels and how an agent's is the lowest of its grant, its person's ceiling and clearance, the HTTP door, the limits, the page, the residuals
+- [[Channel-Commands]] — the `aoide channel` commands: signature, reads, writes and output of the 14 commands, with the doors and the level of each
 - [[Secrets-Commands]] — the `aoide secrets` credential door's commands: direct-home admin, over-the-socket operator, and the daemon itself
 - [[Controls]] — the day-to-day surface: rebuild aliases, compositor keybinds, the bar's click/scroll/hover interactions, shell aliases
 - [[Screen-Control]] — `strx screen`, Strillix's computer-use surface: look, ground, act, verify — fourteen commands behind one CLI group
@@ -65,4 +67,4 @@ updated: 2026-09-27
 - [[references/AOIDE-HANDOFF|AOIDE-HANDOFF]] — the original design contract: what Aoide is (the primary source for this wiki)
 - [[references/Glass-Stretch-on-a-Rotated-Monitor|Glass-Stretch-on-a-Rotated-Monitor]] — why three layer surfaces smeared on the portrait monitor: the hyprglass layer-mask frame mismatch, the two wrong diagnoses, and why a rebuild alone does not load the fix
 - [[DEV]] — the development agent’s operating manual, a self-contained set under `protocol/dev/`: preferences and prime loop, then what to build ([[PRINCIPLES]]), tiers and routing ([[ORCHESTRATION]]), repo and commits ([[CRAFT]]), gates and proofs ([[VERIFICATION]])
-- [[CLI-Reference]] — the per-command dev reference: signature, files read/written, output targets; hub page plus eight group pages
+- [[CLI-Reference]] — the per-command dev reference: signature, files read/written, output targets; hub page plus eleven group pages

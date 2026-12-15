@@ -86,10 +86,16 @@ start at [[aoide-cli]] and the group pages linked below.
   in `$STRILLIX_ROOT/state/captures/`; pointer position in
   `$STRILLIX_ROOT/state/pointer-pos.json`.
 - [[Doors-and-Nodes|Doors-and-Nodes]] — the other doors:
-  `mcp serve`, `daemon`, `events tail`, `shellbridge`, `adapter melete`,
+  `mcp serve` (stdio and `--http`), `mcp token add/list/remove`,
+  `mcp person set`, `daemon`, `events tail`, `shellbridge`, `adapter melete`,
   `conductor` (signature + pointer to [[Conductor-TUI]]), `a2a serve`,
   and the `node` federation group (the outbound A2A client). Registries:
   `state/nodes.json`, `state/node-cache/<name>.json`.
+- [[Channel-Commands|Channel-Commands]] — the `aoide channel` messaging group: 14
+  commands (`list/create/add/post/read/search/unread/seen/wait/pin/unpin/pins/
+  members/dm`) over one SQLite store, offered to the CLI, the daemon, stdio MCP
+  and the HTTP door with a level each. State: `<state dir>/channels.db`; the HTTP
+  door's tokens in `<state dir>/mcp-tokens.json`. The design is [[Channels]].
 - [[Conductor-TUI|Conductor-TUI]] — the `aoide conductor` interactive
   terminal frontend: seven panels, keys, what each dispatches. State:
   `state/stage/{projects,sessions,hooks}.json`, `/stage/theme.json`,
@@ -129,4 +135,5 @@ start at [[aoide-cli]] and the group pages linked below.
 - [[aoide-cli]]
 - [[strillix]]
 - [[Agent-Interface]]
+- [[Channels]]
 - [[aoided]]

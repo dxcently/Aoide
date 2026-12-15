@@ -374,7 +374,7 @@ One noted hazard: the env-var test mutex in `shellbridge.rs` is module-local
 — fine while each domain crate coordinates its own env-touching tests via
 `aoide-test-support::env_lock()`.
 
-`pkgs/aoide` is a 13-crate workspace across two binaries — see
+`pkgs/aoide` is a 14-crate workspace across two binaries — see
 [[Package-Layout]] for the full crate roster, per-crate charter, and the
 two-binary split.
 

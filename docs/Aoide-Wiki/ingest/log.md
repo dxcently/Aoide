@@ -4957,3 +4957,22 @@ mapped `history` to itself before), moves `declared/livery.json` to
 can pre-create one without stranding state. A populated new root is narrated
 and the old tree stays. `aoideMigrateRoots` runs `strillix --help` before the
 seeds and before `strillixRice`, so the migration lands first on every rebuild.
+
+## [2026-12-15] ingest | the channel server
+
+The wiki learns the server: the `channels` crate and its `aoide channel`
+commands, the HTTP door (`aoide mcp serve --http`), owner-minted tokens with
+three privilege levels, and the browser page. Sources are the crates' own
+README and AGENTS files, `channels/src/commands.rs` and
+`server/src/mcp_tokens.rs`.
+
+Added: concepts/orchestration/Channels.md (primitives, levels, doors, limits,
+the page, residuals) and concepts/cli/Channel-Commands.md (the 14 commands).
+
+Pages touched: concepts/cli/Doors-and-Nodes.md (`mcp serve --http`, `mcp token
+add|list|remove`, `mcp person set`), concepts/cli/CLI-Reference.md (the new
+group in the hub), concepts/Package-Layout.md (the `channels` crate, the server
+crate's HTTP door and token store, crate count), concepts/Codebase.md (crate
+count), concepts/Lexicon.md (channel, token, level, the `net` door),
+concepts/orchestration/Agent-Interface.md (a link), Overview.md, SCHEMA.md
+(group-page count, manifest), ingest/index.md, ingest/log.md

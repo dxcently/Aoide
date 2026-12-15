@@ -31,6 +31,7 @@ Strillix is also a specialized widget maker: it integrates and launches the inde
 - [[Self-Ricing]] — the agent generates, lints, previews, and adopts rices; rices write-back is the "self" in self-ricing
 - [[Rice-Vocabulary]] — the performed-half naming map: key, melody, component tier, instruments, design, rices, wallpaper, chimes, stage, rehearsal, recording
 - [[Agent-Interface]] — the CLI-first capability surface: `aoide <cmd>`, MCP as a generated façade, guide tiers, agent-first ergonomics
+- [[Channels]] — the channel server: ordered message streams with members, owner-minted tokens at three privilege levels, the HTTP door and its browser page
 - [[A2A-Door]] — aoide's third door: bidirectional Agent2Agent (JSON-RPC/HTTP) interop, a discoverable server and a client driving external agents, from one command registry
 - [[Secrets-Broker]] — the credential door: a socket-only broker under its own uid, TOTP-gated resolves that park for operator approval, an age-encrypted default backend
 - [[Desktop-Architecture]] — how aoided, shellbridge, Quickshell, and the compositor compose into a single agent-ready desktop

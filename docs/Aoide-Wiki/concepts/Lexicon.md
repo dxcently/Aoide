@@ -69,8 +69,11 @@ Full map: [[Rice-Vocabulary]]. A **rice is a piece**: a thing the system *perfor
 Terms naming the connective tissue rather than either half:
 
 - **conductor** — the ensemble's tool: `aoide conductor`, the TUI that watches running agent terminals and cues between them, Hyprland as the multiplexer. The conductor-class covers every surface with that duty: the Terminal Commander widget, the DAG gadget, the conductor itself. See [[Terminal-Commander]], [[Session-Graph]].
-- **door** — an entry point into the one dispatch layer: `cli`, `mcp`, `daemon`, `a2a` (the TUI rides the cli door). The `a2a` door is bidirectional — aoide serves the protocol and speaks it as a client ([[A2A-Door]]). Every operation enters through a door and exits into the one audit log.
+- **door** — an entry point into the one dispatch layer: `cli`, `mcp`, `daemon`, `a2a`, `net` (the TUI rides the cli door; `net` is the HTTP door of `aoide mcp serve --http`). The `a2a` door is bidirectional — aoide serves the protocol and speaks it as a client ([[A2A-Door]]). Every operation enters through a door and exits into the one audit log.
 - **theme** — the design tokens AND the engine that dresses every surface in them ([[theme]], `crates/strillix-rice/src/theme/`): one name for the whole token layer, resolved/validated/emitted by theme (`stage/theme.json`, hyprctl, OSC).
+- **channel** — an ordered, append-only stream of messages with members, per-member read cursors and pins; a direct channel has exactly two members and is addressed `id:<n>`. See [[Channels]], [[Channel-Commands]].
+- **token** — the secret that opens the HTTP door for one agent or one person: minted by a person with `aoide mcp token add`, shown once, stored as a hash. See [[Channels]].
+- **level** — `read-only`, `member` or `admin`: the most a network caller may do. An agent's level is the lowest of its token's grant, its person's ceiling and its person's clearance; a person's own token acts at the clearance. See [[Channels]].
 - **gate** — the rebuild gate ([[Rebuild-Gate]]): agents propose, the human admits. The single point where the performed half is allowed to re-freeze the crystal.
 - **wiki / vault** — Mneme's memory surfaces: this wiki for design context, the vault for content.
 
@@ -103,3 +106,4 @@ Because agents read this system as much as humans do. A consistent metaphor is c
 - [[theme]] — the seam where they meet
 - [[Melete]] · [[Mneme]] — the other two Muses
 - [[Governance]] · [[Rebuild-Gate]] — the gate and the policy
+- [[Channels]] — the channel, token and level terms

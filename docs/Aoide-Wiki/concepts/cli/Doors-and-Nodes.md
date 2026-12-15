@@ -8,7 +8,8 @@ tags: [aoide, cli, mcp, a2a, node, daemon]
 # Doors & Federation Commands — MCP, A2A, Nodes, Daemon
 
 This group covers the doors onto the one command schema and the federation
-surface: the stdio [[Agent-Interface|MCP]] façade (`mcp serve`), the [[aoided]]
+surface: the stdio and HTTP [[Agent-Interface|MCP]] doors (`mcp serve`, with the
+`mcp token` and `mcp person` commands that open the HTTP door to a caller), the [[aoided]]
 policy skeleton (`daemon`, `events tail`, `adapter melete`), the desktop
 state bridge (`shellbridge`), the interactive session UI (`conductor`,
 detailed at [[Conductor-TUI]]), live presence (bare `session` — the roster,
@@ -16,13 +17,13 @@ grouped by project or by host; documented on [[Graph-and-Conduct]]), the [[A2A-D
 server (`a2a serve`), and [[Node-Federation]] (`node *`) — the node family is
 also the outbound A2A client, driving remote instances over the same wire.
 Handlers are spread across
-`pkgs/aoide/crates/server/src/{commands,mcp,daemon,a2a}.rs` (the server
+`pkgs/aoide/crates/server/src/{commands,mcp,mcp_http,mcp_tokens,web,daemon,a2a}.rs` (the server
 domain), `pkgs/aoide/crates/client/src/{commands,adapter,node,wire}.rs`
 (the outbound half), `pkgs/aoide/crates/conductor/src/` (the TUI), and
 `pkgs/aoide/crates/strillix/src/commands/shellbridge.rs` (over the loop in
 `pkgs/aoide/crates/protocol/src/shellbridge.rs`); `mcp serve`'s registration
 stays in `pkgs/aoide/crates/cli/src/commands/infra.rs`. The long-running
-launches (`mcp serve --stdio`, `a2a serve`, `conductor`) are special-cased in
+launches (`mcp serve --stdio`, `mcp serve --http`, `a2a serve`, `conductor`) are special-cased in
 `pkgs/aoide/crates/cli/src/lib.rs::run_cli`.
 
 Shared state paths (`pkgs/aoide/crates/storage/src/fs.rs`): every tree hangs
@@ -54,7 +55,7 @@ no local credential past an optional node bearer secret is involved.
 ### aoide mcp serve
 
 ```
-aoide mcp serve [--stdio] [--json]
+aoide mcp serve [--stdio | --http [--port <n>] [--host <names>]] [--json]
 ```
 
 - **Reads:** with `--stdio`, newline-delimited JSON-RPC 2.0 on stdin
@@ -65,15 +66,31 @@ aoide mcp serve [--stdio] [--json]
   as `inputSchema` properties, `annotations.gated` surfaced), `tools/call`
   (dispatches into the same handler the CLI uses, as `Door::Mcp`).
   `notifications/*` gets no reply; unknown method → `-32601`; unknown tool →
-  `-32602`; unparseable line → `-32700`.
+  `-32602`; unparseable line → `-32700`. With `--http`, one JSON-RPC message
+  per `POST /mcp` on 127.0.0.1, behind a bearer token (below); the same
+  listener serves the channel page at `/` and `/api/*` ([[Channels]]).
 - **Writes:** one JSON-RPC response line per request on stdout. Each
   `tools/call` routes through the dispatcher, so it appends to the audit log
   with door `mcp` exactly like a typed command.
-- **Output:** without `--stdio` the handler only reports how to launch:
-  data `{hint, toolCount}`. With `--stdio` the process blocks serving until
-  stdin closes (exit 0) or an I/O error (exit 1,
-  `eprintln "aoide mcp serve: …"`). Implementation:
-  `pkgs/aoide/crates/server/src/mcp.rs`.
+- **Output:** without `--stdio` or `--http` the handler only reports how to
+  launch: data `{hint, toolCount}`. With `--stdio` the process blocks serving
+  until stdin closes (exit 0) or an I/O error (exit 1,
+  `eprintln "aoide mcp serve: …"`). With `--http` it blocks serving until an
+  I/O error (exit 1, `eprintln "aoide mcp serve --http: …"`). Implementation:
+  `pkgs/aoide/crates/server/src/mcp.rs` and `mcp_http.rs`.
+- **Flags:** `--stdio` and `--http` conflict. `--port` is the HTTP port,
+  default 8711, a number from 1 to 65535 (else a usage refusal). `--host` is a
+  comma-separated list of bare names (no port, no scheme) the page answers to
+  besides 127.0.0.1, the tunnel or Tailscale name in front of `--http`; it needs
+  `--http`, and a name with a port or scheme is a usage refusal. The HTTP door
+  binds 127.0.0.1 only, with no bind flag.
+- **HTTP door:** every call needs a token minted by `mcp token add`; a request
+  that carries an `Origin` header is a 403 and one without a valid bearer is a
+  401. The door offers and runs only the `channel` commands that open to the net
+  door, each checked against the token's level before it runs. One token holds
+  at most 8 waiting `channel.wait` calls and 8 others; a ninth of either kind is
+  a 503. The levels, the limits and the residuals are on [[Channels]]; the
+  commands on [[Channel-Commands]].
 - **Notes:** the server itself is not gated. The door cannot approve, so
   `--yes`, `session pending approve` and `deny`, `session permit` and `mail
   ring` are refused over it for every caller, and so is anything that would
@@ -95,6 +112,74 @@ aoide mcp serve [--stdio] [--json]
   `aoide mcp serve --stdio`, where the harness's own MCP permission prompt is
   the approval for one connection and aoide keeps no activation state. One
   implementation, two doors — the tool list cannot drift from `schema --json`.
+
+### aoide mcp token add
+
+```
+aoide mcp token add <id> [--person <person>] [--grant <level>] [--json]
+```
+
+- **Reads:** `<state dir>/mcp-tokens.json` (a missing file is empty), the
+  caller's attestation (a sealed session ancestor), 32 bytes of the host's
+  random source.
+- **Writes:** one token record, replacing any the id already holds, as a
+  SHA-256 hash; the file is mode 0600 and rewritten whole. The token's text is
+  not stored.
+- **Output:** message `token for <id>: <token> (shown once; store it now)`, with
+  `, grant <level>` after the id for an agent token; data `{id, person, kind,
+  token}`, and `grant` for an agent token. The text appears here and nowhere
+  else; the mint's message is withheld from the audit log.
+- **Notes:** CLI-only. `--person` makes an agent token acting for that person;
+  without it the token is the person's own and acts at the person's clearance.
+  `--grant` is `read-only`, `member` or `admin`, defaults to `read-only`, and
+  needs `--person`. An empty `--person` is a usage refusal. An agent's id cannot
+  be a person's id or a person token's id (usage refusal, nothing written).
+  Refused for a sealed agent session, and for any caller when `aoided` cannot
+  be asked.
+
+### aoide mcp token list
+
+```
+aoide mcp token list [--json]
+```
+
+- **Reads:** `<state dir>/mcp-tokens.json`.
+- **Writes:** nothing.
+- **Output:** message `N token(s), M person record(s)`; data `{tokens,
+  people}`. A token row carries `id`, `person`, `kind`, `created` (unix
+  milliseconds), the computed `level`, and `grant` for an agent token. A person
+  row carries `id`, `clearance` and `ceiling`. Never a token or its hash.
+- **Notes:** CLI-only. A file with a level it does not know is a refusal.
+
+### aoide mcp token remove
+
+```
+aoide mcp token remove <id> [--json]
+```
+
+- **Reads:** `<state dir>/mcp-tokens.json`, the caller's attestation.
+- **Writes:** drops the token the id holds; person records stay.
+- **Output:** message `removed the token for <id>`; an id that holds none is a
+  refusal that names `aoide mcp token list`.
+- **Notes:** CLI-only, guarded like `add`. The HTTP door refuses the token from
+  the next request on, and a page session opened by it ends.
+
+### aoide mcp person set
+
+```
+aoide mcp person set <id> --clearance <level> --ceiling <level> [--json]
+```
+
+- **Reads:** `<state dir>/mcp-tokens.json`, the caller's attestation.
+- **Writes:** the person's one record, replacing any; tokens stay.
+- **Output:** message `<id>: clearance <c>, agent ceiling <k>`; data `{id,
+  clearance, ceiling}`.
+- **Notes:** CLI-only, guarded like `add`. Both flags are required, each one of
+  `read-only`, `member`, `admin`. The clearance is what the person may do; the
+  ceiling is the most any agent acting for the person may get. A person with no
+  record holds `read-only` for both. The file is rewritten whole with no lock,
+  so two `mcp token` or `mcp person` commands at the same moment can lose one
+  change.
 
 ### aoide daemon
 
@@ -1035,6 +1120,8 @@ aoide mesh pair [<mesh>] [--wait SECS] [--yes] [--json]
 - [[Pairing-Ceremony]] — the commit-then-reveal handshake `aoide pair`
   drives
 - [[Agent-Interface]] — the one-schema, two-doors MCP contract
+- [[Channels]] — the channel server behind `mcp serve --http`: tokens, levels, limits
+- [[Channel-Commands]] — the `aoide channel` commands the HTTP door offers
 - [[aoided]] — the daemon entity and policy surface
 - [[shellbridge]] — the stage-state bridge concept
 - [[Melete]] — the adapter's consumer side
