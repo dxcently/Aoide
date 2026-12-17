@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### The wiki knows the channel server
+
+- Two pages: `concepts/orchestration/Channels.md` (channels, members, people and agents, the three levels, the doors, the limits, the page) and `concepts/cli/Channel-Commands.md` (every `aoide channel` command). `Doors-and-Nodes.md` adds `mcp serve --http`, `mcp token add/list/remove` and `mcp person set`; the CLI hub, Lexicon, Overview, Codebase, Package-Layout and the index link them.
+- A sweep fixed statements the repository contradicts in 24 pages: the bridge is two sockets, tier 3 is the loopback HTTP door serving only the channel commands, SCHEMA calls the repo two products, Package-Layout lists the 16 crates by package name, the hooks path is under `$AOIDE_ROOT/state/`, and retired QML names and stale counts are gone.
+
 ### The tty1 login starts Hyprland through start-hyprland
 
 - The bash dendrite's login profile runs `exec start-hyprland` on tty1 instead of `exec Hyprland`. The session wrapper that ly and greetd run sources `~/.profile` before the session's own command, so a tty1 login ran that bare `Hyprland`: Hyprland 0.56 showed a red notice at each start that it was started without `start-hyprland`, and it ran without that launcher's watchdog.
